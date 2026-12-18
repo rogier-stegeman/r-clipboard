@@ -84,13 +84,13 @@
             </div>
             <div class="about-section">
               <p class="app-version">r-clipboard v0.1.0</p>
-              <p class="app-description">Windows-style Glassmorphic Clipboard History for Ubuntu Noble.</p>
+              <p class="app-description">Encrypted clipboard history for Linux, Windows and macOS.</p>
               <div class="keyboard-guide">
                 <h4>Keyboard Guide</h4>
                 <ul>
-                  <li><kbd>Super + V</kbd> Toggle clipboard history window</li>
+                  <li><kbd id="toggle-shortcut">App launcher</kbd> Toggle clipboard history window</li>
                   <li><kbd>↑</kbd> <kbd>↓</kbd> Navigate between items</li>
-                  <li><kbd>Enter</kbd> Select and auto-paste item</li>
+                  <li><kbd>Enter</kbd> <span id="selection-guide">Select and paste item</span></li>
                   <li><kbd>Del</kbd> / <kbd>Backspace</kbd> Delete selected item</li>
                   <li><kbd>P</kbd> / <kbd>Space</kbd> Pin / Unpin selected item</li>
                   <li><kbd>Esc</kbd> Close clipboard window</li>
@@ -105,7 +105,7 @@
       <footer class="app-footer">
         <div class="footer-shortcuts">
           <span><kbd>↑↓</kbd> Select</span>
-          <span><kbd>↵</kbd> Paste</span>
+          <span><kbd>↵</kbd> <span id="selection-action">Paste</span></span>
           <span><kbd>Esc</kbd> Hide</span>
         </div>
       </footer>

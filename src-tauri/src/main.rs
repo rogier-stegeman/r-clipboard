@@ -11,9 +11,9 @@ fn forward_to_daemon() -> bool {
     if socket_path.exists() {
         match UnixStream::connect(&socket_path) {
             Ok(mut stream) => {
-                let toggle = std::env::args().any(|arg| arg == "--toggle" || arg == "-t");
-                let cmd = if toggle { "toggle" } else { "show" };
-                let _ = stream.write_all(cmd.as_bytes());
+                if !std::env::args().any(|arg| arg == "--daemon") {
+                    let _ = stream.write_all(b"toggle");
+                }
                 return true;
             }
             Err(err) if err.kind() == std::io::ErrorKind::ConnectionRefused => {
