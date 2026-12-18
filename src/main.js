@@ -173,7 +173,7 @@ function renderClipboardList() {
   
   // Load images asynchronously
   document.querySelectorAll('img[data-img-id]').forEach(async (img) => {
-    const id = img.getAttribute('data-img-id');
+    const id = Number(img.dataset.imgId);
     try {
       const b64 = await invoke('get_image_base64', { id });
       img.src = b64;
@@ -414,7 +414,7 @@ function handleKeyboard(e) {
 }
 
 // App Initialization
-window.addEventListener('DOMContentLoaded', () => {
+window.addEventListener('DOMContentLoaded', async () => {
   searchInput = document.getElementById('search-input');
   clipList = document.getElementById('clip-list');
   emptyState = document.getElementById('empty-state');
@@ -457,6 +457,14 @@ window.addEventListener('DOMContentLoaded', () => {
     searchInput.select();
   });
   
+  // The storage mode is fixed for the lifetime of the app.
+  try {
+    const persistent = await invoke('is_history_persistent');
+    document.getElementById('storage-warning').classList.toggle('hidden', persistent);
+  } catch (error) {
+    console.error("Error checking clipboard storage:", error);
+  }
+
   // Initial load
   loadHistory();
 });
