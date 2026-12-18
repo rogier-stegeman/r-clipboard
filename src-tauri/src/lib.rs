@@ -1,10 +1,9 @@
+mod desktop;
 mod history;
 
 use history::{ClipItem, History};
-use std::fs;
-use std::path::PathBuf;
 #[cfg(target_os = "linux")]
-use std::process::Command;
+use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
 use std::thread;
 use std::time::Duration;
@@ -44,110 +43,15 @@ fn simple_hash(bytes: &[u8]) -> u64 {
     let mut hash = 5381u64;
     hash = hash.wrapping_mul(33).wrapping_add(bytes.len() as u64);
 
-    let first_len = bytes.len().min(1000);
-    for i in 0..first_len {
-        hash = hash.wrapping_mul(33).wrapping_add(bytes[i] as u64);
+    for &byte in bytes.iter().take(1000) {
+        hash = hash.wrapping_mul(33).wrapping_add(byte as u64);
     }
-
     if bytes.len() > 1000 {
-        let start = bytes.len() - 1000;
-        for i in start..bytes.len() {
-            hash = hash.wrapping_mul(33).wrapping_add(bytes[i] as u64);
+        for &byte in &bytes[bytes.len() - 1000..] {
+            hash = hash.wrapping_mul(33).wrapping_add(byte as u64);
         }
     }
     hash
-}
-
-#[cfg(target_os = "linux")]
-fn get_mouse_position() -> Option<(i32, i32)> {
-    let output = Command::new("xdotool")
-        .arg("getmouselocation")
-        .output()
-        .ok()?;
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let mut x = None;
-    let mut y = None;
-    for part in stdout.split_whitespace() {
-        if part.starts_with("x:") {
-            x = part[2..].parse::<i32>().ok();
-        } else if part.starts_with("y:") {
-            y = part[2..].parse::<i32>().ok();
-        }
-    }
-    match (x, y) {
-        (Some(x), Some(y)) => Some((x, y)),
-        _ => None,
-    }
-}
-
-fn toggle_window(app_handle: &tauri::AppHandle) {
-    if let Some(window) = app_handle.get_webview_window("main") {
-        let is_visible = window.is_visible().unwrap_or(false);
-        if is_visible {
-            let _ = window.hide();
-        } else {
-            #[cfg(target_os = "linux")]
-            if let Some((mx, my)) = get_mouse_position() {
-                if let Ok(Some(monitor)) = window.current_monitor() {
-                    let screen_size = monitor.size();
-                    let screen_w = screen_size.width as i32;
-                    let screen_h = screen_size.height as i32;
-
-                    let win_w = 380;
-                    let win_h = 550;
-
-                    // Center window horizontally on mouse, offset 10px below
-                    let mut win_x = mx - win_w / 2;
-                    let mut win_y = my + 10;
-
-                    // Boundary checks
-                    if win_x + win_w > screen_w {
-                        win_x = screen_w - win_w - 10;
-                    }
-                    if win_x < 10 {
-                        win_x = 10;
-                    }
-                    if win_y + win_h > screen_h {
-                        // Place it above mouse cursor instead
-                        win_y = my - win_h - 10;
-                    }
-                    if win_y < 10 {
-                        win_y = 10;
-                    }
-
-                    let _ = window.set_position(tauri::Position::Physical(
-                        tauri::PhysicalPosition::new(win_x, win_y),
-                    ));
-                }
-            }
-            let _ = window.show();
-            #[cfg(not(target_os = "linux"))]
-            let _ = window.set_focus();
-            // Use xdotool to force focus on X11 — Tauri's set_focus() is a polite
-            // request that GNOME's focus-stealing prevention often ignores.
-            let app_for_focus = app_handle.clone();
-            thread::spawn(move || {
-                thread::sleep(Duration::from_millis(80));
-                // Force X11 focus by window title
-                #[cfg(target_os = "linux")]
-                let _ = Command::new("xdotool")
-                    .args(&["search", "--name", "r-clipboard", "windowfocus", "--sync"])
-                    .output();
-                // Also emit event so JS can grab input focus to the search field
-                let _ = app_for_focus.emit("window-shown", ());
-            });
-        }
-    }
-}
-
-fn execute_paste() {
-    #[cfg(target_os = "linux")]
-    thread::spawn(|| {
-        thread::sleep(Duration::from_millis(80));
-        let _ = Command::new("xdotool")
-            .args(&["key", "--clearmodifiers", "ctrl+v"])
-            .output();
-    });
 }
 
 fn monitor_clipboard(app_handle: tauri::AppHandle) {
@@ -251,12 +155,7 @@ fn select_item(id: i64, app: tauri::AppHandle) -> Result<(), String> {
             .map_err(|e| e.to_string())?;
     }
 
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.hide();
-    }
-
-    execute_paste();
-    Ok(())
+    desktop::paste_selection(&app)
 }
 
 #[tauri::command]
@@ -264,12 +163,7 @@ fn select_emoji(text: String, app: tauri::AppHandle) -> Result<(), String> {
     let mut clipboard = arboard::Clipboard::new().map_err(|e| e.to_string())?;
     clipboard.set_text(text).map_err(|e| e.to_string())?;
 
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.hide();
-    }
-
-    execute_paste();
-    Ok(())
+    desktop::paste_selection(&app)
 }
 
 #[tauri::command]
@@ -278,46 +172,6 @@ fn get_image_base64(id: i64, app: tauri::AppHandle) -> Result<String, String> {
     let bytes = history(&app)?.image(id).map_err(|e| e.to_string())?;
     let b64 = base64::prelude::BASE64_STANDARD.encode(bytes);
     Ok(format!("data:image/png;base64,{}", b64))
-}
-
-fn get_autostart_path() -> Option<PathBuf> {
-    let home = std::env::var("HOME").ok()?;
-    Some(PathBuf::from(home).join(".config/autostart/r-clipboard.desktop"))
-}
-
-#[tauri::command]
-fn get_autostart_status() -> bool {
-    get_autostart_path().map(|p| p.exists()).unwrap_or(false)
-}
-
-#[tauri::command]
-fn toggle_autostart(enabled: bool) -> Result<(), String> {
-    let desktop_path = get_autostart_path().ok_or("Could not resolve home directory")?;
-
-    if enabled {
-        let exe_path = std::env::current_exe().map_err(|e| e.to_string())?;
-        let exe_str = exe_path.to_string_lossy();
-
-        let autostart_dir = desktop_path.parent().unwrap();
-        let _ = fs::create_dir_all(autostart_dir);
-
-        let content = format!(
-            "[Desktop Entry]\n\
-            Type=Application\n\
-            Name=r-clipboard\n\
-            Comment=Clipboard History Manager\n\
-            Exec={} --daemon\n\
-            Terminal=false\n\
-            X-GNOME-Autostart-enabled=true\n",
-            exe_str
-        );
-        fs::write(&desktop_path, content).map_err(|e| e.to_string())?;
-    } else {
-        if desktop_path.exists() {
-            let _ = fs::remove_file(&desktop_path);
-        }
-    }
-    Ok(())
 }
 
 #[cfg(target_os = "linux")]
@@ -332,7 +186,7 @@ fn listen_for_toggle(app: tauri::AppHandle) -> std::io::Result<()> {
             let mut buffer = [0; 32];
             if let Ok(n) = stream.read(&mut buffer) {
                 if &buffer[..n] == b"toggle" {
-                    toggle_window(&app);
+                    desktop::toggle_window(&app);
                 }
             }
         }
@@ -352,11 +206,24 @@ pub fn run() {
     #[cfg(any(windows, target_os = "macos"))]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _| {
         if !args.iter().any(|arg| arg == "--daemon") {
-            toggle_window(app);
+            desktop::toggle_window(app);
         }
     }));
 
-    builder
+    let mut context = tauri::generate_context!();
+    // Transparent windows require private macOS APIs. Use a standard background there.
+    if cfg!(target_os = "macos") {
+        for window in &mut context.config_mut().app.windows {
+            window.transparent = false;
+        }
+    }
+
+    let app = builder
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .arg("--daemon")
+                .build(),
+        )
         .setup(|app| {
             let app_handle = app.handle().clone();
             #[cfg(target_os = "linux")]
@@ -367,9 +234,11 @@ pub fn run() {
             let store = History::open(dir.as_deref(), entry.as_ref())?;
             app.manage(Mutex::new(store));
 
-            #[cfg(any(windows, target_os = "macos"))]
+            if let Err(err) = desktop::register_shortcut(&app_handle) {
+                eprintln!("Desktop shortcut unavailable: {err}");
+            }
             if !std::env::args().any(|arg| arg == "--daemon") {
-                toggle_window(&app_handle);
+                desktop::toggle_window(&app_handle);
             }
 
             // Monitor focus loss to hide
@@ -398,12 +267,24 @@ pub fn run() {
             select_item,
             select_emoji,
             get_image_base64,
-            get_autostart_status,
-            toggle_autostart
+            desktop::desktop_status,
+            desktop::get_autostart_status,
+            desktop::toggle_autostart
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(context)
+        .expect("error while building tauri application");
+
+    app.run(|_app, _event| {
+        #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::Reopen {
+            has_visible_windows: false,
+            ..
+        } = _event
+        {
+            desktop::toggle_window(_app);
+        }
+    });
 
     #[cfg(target_os = "linux")]
-    let _ = fs::remove_file(socket_path());
+    let _ = std::fs::remove_file(socket_path());
 }
