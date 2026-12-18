@@ -1,143 +1,20 @@
-use tauri::{Manager, Emitter};
-use serde::{Serialize, Deserialize};
+mod history;
+
+use history::{ClipItem, History};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+#[cfg(target_os = "linux")]
 use std::process::Command;
+use std::sync::{Mutex, MutexGuard};
 use std::thread;
-use std::time::{Duration, SystemTime};
-use std::os::unix::net::UnixListener;
-use std::io::Read;
+use std::time::Duration;
+use tauri::{Emitter, Manager};
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
-pub struct ClipItem {
-    pub id: String,
-    #[serde(rename = "type")]
-    pub item_type: String, // "text" or "image"
-    pub content: Option<String>,
-    pub image_path: Option<String>,
-    pub timestamp: u64,
-    pub pinned: bool,
-    pub width: Option<usize>,
-    pub height: Option<usize>,
-}
-
-fn get_data_dir() -> PathBuf {
-    let home = std::env::var("HOME").expect("Could not find HOME directory");
-    PathBuf::from(home).join(".local/share/r-clipboard")
-}
-
-fn load_history(data_dir: &Path) -> Vec<ClipItem> {
-    let history_file = data_dir.join("history.json");
-    if !history_file.exists() {
-        return Vec::new();
-    }
-    let data = match fs::read_to_string(&history_file) {
-        Ok(d) => d,
-        Err(_) => return Vec::new(),
-    };
-    serde_json::from_str(&data).unwrap_or_else(|_| Vec::new())
-}
-
-fn save_history(data_dir: &Path, history: &[ClipItem]) {
-    let history_file = data_dir.join("history.json");
-    if let Ok(data) = serde_json::to_string_pretty(history) {
-        let _ = fs::write(&history_file, data);
-    }
-}
-
-fn prune_and_save_history(data_dir: &Path, history: Vec<ClipItem>) {
-    let mut pinned: Vec<ClipItem> = history.iter().filter(|item| item.pinned).cloned().collect();
-    let mut unpinned: Vec<ClipItem> = history.iter().filter(|item| !item.pinned).cloned().collect();
-
-    // Sort both by timestamp desc to make sure newest is first
-    pinned.sort_by(|a, b| b.timestamp.cmp(&a.timestamp));
-    unpinned.sort_by(|a, b| b.timestamp.cmp(&a.timestamp));
-
-    let max_unpinned = if pinned.len() >= 100 { 0 } else { 100 - pinned.len() };
-    if unpinned.len() > max_unpinned {
-        for item in &unpinned[max_unpinned..] {
-            if item.item_type == "image" {
-                if let Some(ref path) = item.image_path {
-                    let _ = fs::remove_file(path);
-                }
-            }
-        }
-        unpinned.truncate(max_unpinned);
-    }
-
-    let mut combined = pinned;
-    combined.extend(unpinned);
-
-    save_history(data_dir, &combined);
-}
-
-fn save_text_to_history(data_dir: &Path, text: String) {
-    let mut history = load_history(data_dir);
-    let timestamp = SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as u64;
-
-    let mut existing_pinned = false;
-    let mut existing_id = None;
-    for item in &history {
-        if item.item_type == "text" && item.content.as_ref() == Some(&text) {
-            existing_pinned = item.pinned;
-            existing_id = Some(item.id.clone());
-            break;
-        }
-    }
-
-    if let Some(id) = existing_id {
-        history.retain(|item| item.id != id);
-    }
-
-    let new_item = ClipItem {
-        id: format!("txt_{}", timestamp),
-        item_type: "text".to_string(),
-        content: Some(text),
-        image_path: None,
-        timestamp,
-        pinned: existing_pinned,
-        width: None,
-        height: None,
-    };
-
-    history.insert(0, new_item);
-    prune_and_save_history(data_dir, history);
-}
-
-fn save_image_to_history(data_dir: &Path, image: arboard::ImageData) {
-    let images_dir = data_dir.join("images");
-    let _ = fs::create_dir_all(&images_dir);
-
-    let timestamp = SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as u64;
-
-    let id = format!("img_{}", timestamp);
-    let filename = format!("{}.png", id);
-    let image_path = images_dir.join(filename);
-
-    if let Ok(png_data) = encode_png(image.width as u32, image.height as u32, &image.bytes) {
-        if fs::write(&image_path, png_data).is_ok() {
-            let mut history = load_history(data_dir);
-            let new_item = ClipItem {
-                id,
-                item_type: "image".to_string(),
-                content: None,
-                image_path: Some(image_path.to_string_lossy().to_string()),
-                timestamp,
-                pinned: false,
-                width: Some(image.width),
-                height: Some(image.height),
-            };
-
-            history.insert(0, new_item);
-            prune_and_save_history(data_dir, history);
-        }
-    }
+fn history(app: &tauri::AppHandle) -> Result<MutexGuard<'_, History>, String> {
+    app.state::<Mutex<History>>()
+        .inner()
+        .lock()
+        .map_err(|_| "Clipboard history is unavailable".to_string())
 }
 
 fn encode_png(width: u32, height: u32, rgba_bytes: &[u8]) -> Result<Vec<u8>, String> {
@@ -147,19 +24,20 @@ fn encode_png(width: u32, height: u32, rgba_bytes: &[u8]) -> Result<Vec<u8>, Str
         encoder.set_color(png::ColorType::Rgba);
         encoder.set_depth(png::BitDepth::Eight);
         let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
-        writer.write_image_data(rgba_bytes).map_err(|e| e.to_string())?;
+        writer
+            .write_image_data(rgba_bytes)
+            .map_err(|e| e.to_string())?;
     }
     Ok(vec)
 }
 
-fn read_png_to_rgba(path: &str) -> Option<(u32, u32, Vec<u8>)> {
-    let file = fs::File::open(path).ok()?;
-    let decoder = png::Decoder::new(file);
+fn read_png_to_rgba(png: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+    let decoder = png::Decoder::new(png);
     let mut reader = decoder.read_info().ok()?;
     let mut buf = vec![0; reader.output_buffer_size()];
     let info = reader.next_frame(&mut buf).ok()?;
-    let bytes = &buf[..info.buffer_size()];
-    Some((info.width, info.height, bytes.to_vec()))
+    buf.truncate(info.buffer_size());
+    Some((info.width, info.height, buf))
 }
 
 fn simple_hash(bytes: &[u8]) -> u64 {
@@ -180,6 +58,7 @@ fn simple_hash(bytes: &[u8]) -> u64 {
     hash
 }
 
+#[cfg(target_os = "linux")]
 fn get_mouse_position() -> Option<(i32, i32)> {
     let output = Command::new("xdotool")
         .arg("getmouselocation")
@@ -207,6 +86,7 @@ fn toggle_window(app_handle: &tauri::AppHandle) {
         if is_visible {
             let _ = window.hide();
         } else {
+            #[cfg(target_os = "linux")]
             if let Some((mx, my)) = get_mouse_position() {
                 if let Ok(Some(monitor)) = window.current_monitor() {
                     let screen_size = monitor.size();
@@ -236,17 +116,20 @@ fn toggle_window(app_handle: &tauri::AppHandle) {
                     }
 
                     let _ = window.set_position(tauri::Position::Physical(
-                        tauri::PhysicalPosition::new(win_x, win_y)
+                        tauri::PhysicalPosition::new(win_x, win_y),
                     ));
                 }
             }
             let _ = window.show();
+            #[cfg(not(target_os = "linux"))]
+            let _ = window.set_focus();
             // Use xdotool to force focus on X11 — Tauri's set_focus() is a polite
             // request that GNOME's focus-stealing prevention often ignores.
             let app_for_focus = app_handle.clone();
             thread::spawn(move || {
                 thread::sleep(Duration::from_millis(80));
                 // Force X11 focus by window title
+                #[cfg(target_os = "linux")]
                 let _ = Command::new("xdotool")
                     .args(&["search", "--name", "r-clipboard", "windowfocus", "--sync"])
                     .output();
@@ -258,6 +141,7 @@ fn toggle_window(app_handle: &tauri::AppHandle) {
 }
 
 fn execute_paste() {
+    #[cfg(target_os = "linux")]
     thread::spawn(|| {
         thread::sleep(Duration::from_millis(80));
         let _ = Command::new("xdotool")
@@ -266,7 +150,7 @@ fn execute_paste() {
     });
 }
 
-fn monitor_clipboard(app_handle: tauri::AppHandle, data_dir: PathBuf) {
+fn monitor_clipboard(app_handle: tauri::AppHandle) {
     let mut clipboard = match arboard::Clipboard::new() {
         Ok(c) => c,
         Err(e) => {
@@ -287,19 +171,31 @@ fn monitor_clipboard(app_handle: tauri::AppHandle, data_dir: PathBuf) {
     loop {
         thread::sleep(Duration::from_millis(500));
 
-        if let Ok(text) = clipboard.get_text() {
-            if !text.is_empty() && text != last_text {
-                last_text = text.clone();
-                save_text_to_history(&data_dir, text);
-                let _ = app_handle.emit("history-updated", ());
+        let saved = if let Ok(text) = clipboard.get_text() {
+            if text.is_empty() || text == last_text {
+                continue;
             }
+            last_text = text;
+            history(&app_handle)
+                .and_then(|mut db| db.save_text(&last_text).map_err(|e| e.to_string()))
         } else if let Ok(image) = clipboard.get_image() {
             let hash = simple_hash(&image.bytes);
-            if hash != last_image_hash {
-                last_image_hash = hash;
-                save_image_to_history(&data_dir, image);
-                let _ = app_handle.emit("history-updated", ());
+            if hash == last_image_hash {
+                continue;
             }
+            last_image_hash = hash;
+            encode_png(image.width as u32, image.height as u32, &image.bytes).and_then(|png| {
+                history(&app_handle)?
+                    .save_image(&png, image.width as u32, image.height as u32)
+                    .map_err(|e| e.to_string())
+            })
+        } else {
+            continue;
+        };
+        if saved.is_ok() {
+            let _ = app_handle.emit("history-updated", ());
+        } else {
+            eprintln!("Could not save clipboard item");
         }
     }
 }
@@ -307,81 +203,52 @@ fn monitor_clipboard(app_handle: tauri::AppHandle, data_dir: PathBuf) {
 // Commands
 
 #[tauri::command]
-fn get_history() -> Result<Vec<ClipItem>, String> {
-    let data_dir = get_data_dir();
-    Ok(load_history(&data_dir))
+fn get_history(app: tauri::AppHandle) -> Result<Vec<ClipItem>, String> {
+    history(&app)?.items().map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn delete_item(id: String, app: tauri::AppHandle) -> Result<(), String> {
-    let data_dir = get_data_dir();
-    let mut history = load_history(&data_dir);
-    if let Some(item) = history.iter().find(|item| item.id == id) {
-        if item.item_type == "image" {
-            if let Some(ref path) = item.image_path {
-                let _ = fs::remove_file(path);
-            }
-        }
-    }
-    history.retain(|item| item.id != id);
-    save_history(&data_dir, &history);
+fn is_history_persistent(app: tauri::AppHandle) -> Result<bool, String> {
+    Ok(history(&app)?.persistent)
+}
+
+#[tauri::command]
+fn delete_item(id: i64, app: tauri::AppHandle) -> Result<(), String> {
+    history(&app)?.delete(id).map_err(|e| e.to_string())?;
     let _ = app.emit("history-updated", ());
     Ok(())
 }
 
 #[tauri::command]
-fn toggle_pin(id: String, app: tauri::AppHandle) -> Result<(), String> {
-    let data_dir = get_data_dir();
-    let mut history = load_history(&data_dir);
-    if let Some(item) = history.iter_mut().find(|item| item.id == id) {
-        item.pinned = !item.pinned;
-    }
-    prune_and_save_history(&data_dir, history);
+fn toggle_pin(id: i64, app: tauri::AppHandle) -> Result<(), String> {
+    history(&app)?.toggle_pin(id).map_err(|e| e.to_string())?;
     let _ = app.emit("history-updated", ());
     Ok(())
 }
 
 #[tauri::command]
 fn clear_all(app: tauri::AppHandle) -> Result<(), String> {
-    let data_dir = get_data_dir();
-    let mut history = load_history(&data_dir);
-    for item in &history {
-        if !item.pinned && item.item_type == "image" {
-            if let Some(ref path) = item.image_path {
-                let _ = fs::remove_file(path);
-            }
-        }
-    }
-    history.retain(|item| item.pinned);
-    save_history(&data_dir, &history);
+    history(&app)?.clear_unpinned().map_err(|e| e.to_string())?;
     let _ = app.emit("history-updated", ());
     Ok(())
 }
 
 #[tauri::command]
-fn select_item(id: String, app: tauri::AppHandle) -> Result<(), String> {
-    let data_dir = get_data_dir();
-    let history = load_history(&data_dir);
-
-    if let Some(item) = history.iter().find(|item| item.id == id) {
-        let mut clipboard = arboard::Clipboard::new().map_err(|e| e.to_string())?;
-
-        if item.item_type == "text" {
-            if let Some(ref content) = item.content {
-                clipboard.set_text(content.clone()).map_err(|e| e.to_string())?;
-            }
-        } else if item.item_type == "image" {
-            if let Some(ref path) = item.image_path {
-                if let Some((w, h, rgba)) = read_png_to_rgba(path) {
-                    let img_data = arboard::ImageData {
-                        width: w as usize,
-                        height: h as usize,
-                        bytes: std::borrow::Cow::Owned(rgba),
-                    };
-                    clipboard.set_image(img_data).map_err(|e| e.to_string())?;
-                }
-            }
-        }
+fn select_item(id: i64, app: tauri::AppHandle) -> Result<(), String> {
+    let text = history(&app)?.text(id).map_err(|e| e.to_string())?;
+    let mut clipboard = arboard::Clipboard::new().map_err(|e| e.to_string())?;
+    if let Some(text) = text {
+        clipboard.set_text(text).map_err(|e| e.to_string())?;
+    } else {
+        let png = history(&app)?.image(id).map_err(|e| e.to_string())?;
+        let (width, height, bytes) = read_png_to_rgba(&png).ok_or("Invalid clipboard image")?;
+        clipboard
+            .set_image(arboard::ImageData {
+                width: width as usize,
+                height: height as usize,
+                bytes: bytes.into(),
+            })
+            .map_err(|e| e.to_string())?;
     }
 
     if let Some(window) = app.get_webview_window("main") {
@@ -406,17 +273,10 @@ fn select_emoji(text: String, app: tauri::AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn get_image_base64(id: String) -> Result<String, String> {
-    let data_dir = get_data_dir();
-    let image_path = data_dir.join("images").join(format!("{}.png", id));
-
-    if !image_path.exists() {
-        return Err("Image not found".to_string());
-    }
-
-    let bytes = fs::read(&image_path).map_err(|e| e.to_string())?;
+fn get_image_base64(id: i64, app: tauri::AppHandle) -> Result<String, String> {
     use base64::Engine;
-    let b64 = base64::prelude::BASE64_STANDARD.encode(&bytes);
+    let bytes = history(&app)?.image(id).map_err(|e| e.to_string())?;
+    let b64 = base64::prelude::BASE64_STANDARD.encode(bytes);
     Ok(format!("data:image/png;base64,{}", b64))
 }
 
@@ -460,37 +320,57 @@ fn toggle_autostart(enabled: bool) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
+fn listen_for_toggle(app: tauri::AppHandle) -> std::io::Result<()> {
+    use std::io::Read;
+    use std::os::unix::net::UnixListener;
+
+    let listener = UnixListener::bind(socket_path())?;
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { break };
+            let mut buffer = [0; 32];
+            if let Ok(n) = stream.read(&mut buffer) {
+                if &buffer[..n] == b"toggle" {
+                    toggle_window(&app);
+                }
+            }
+        }
+    });
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+pub fn socket_path() -> PathBuf {
+    let home = std::env::var_os("HOME").expect("Could not find HOME directory");
+    PathBuf::from(home).join(".local/share/r-clipboard/daemon.sock")
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let data_dir = get_data_dir();
-    let _ = fs::create_dir_all(&data_dir);
+    let builder = tauri::Builder::default();
+    #[cfg(any(windows, target_os = "macos"))]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _| {
+        if !args.iter().any(|arg| arg == "--daemon") {
+            toggle_window(app);
+        }
+    }));
 
-    tauri::Builder::default()
-        .setup(move |app| {
+    builder
+        .setup(|app| {
             let app_handle = app.handle().clone();
-            let socket_path = data_dir.join("daemon.sock");
+            #[cfg(target_os = "linux")]
+            listen_for_toggle(app_handle.clone())?;
 
-            // Unix domain socket server
-            let listener = UnixListener::bind(&socket_path)
-                .expect("Failed to bind Unix socket");
+            let dir = app.path().app_local_data_dir().ok();
+            let entry = keyring::Entry::new(&app.config().identifier, "history-key").ok();
+            let store = History::open(dir.as_deref(), entry.as_ref())?;
+            app.manage(Mutex::new(store));
 
-            let app_handle_clone = app_handle.clone();
-            thread::spawn(move || {
-                for stream in listener.incoming() {
-                    match stream {
-                        Ok(mut stream) => {
-                            let mut buffer = [0; 32];
-                            if let Ok(bytes_read) = stream.read(&mut buffer) {
-                                let msg = String::from_utf8_lossy(&buffer[..bytes_read]);
-                                if msg == "toggle" {
-                                    toggle_window(&app_handle_clone);
-                                }
-                            }
-                        }
-                        Err(_) => break,
-                    }
-                }
-            });
+            #[cfg(any(windows, target_os = "macos"))]
+            if !std::env::args().any(|arg| arg == "--daemon") {
+                toggle_window(&app_handle);
+            }
 
             // Monitor focus loss to hide
             if let Some(window) = app_handle.get_webview_window("main") {
@@ -505,16 +385,13 @@ pub fn run() {
             }
 
             // Clipboard monitor
-            let app_handle_clone2 = app_handle.clone();
-            let data_dir_clone = data_dir.clone();
-            thread::spawn(move || {
-                monitor_clipboard(app_handle_clone2, data_dir_clone);
-            });
+            thread::spawn(move || monitor_clipboard(app_handle));
 
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             get_history,
+            is_history_persistent,
             delete_item,
             toggle_pin,
             clear_all,
@@ -527,10 +404,6 @@ pub fn run() {
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 
-    // Cleanup socket on exit
-    let home = std::env::var("HOME").ok();
-    if let Some(h) = home {
-        let socket_path = PathBuf::from(h).join(".local/share/r-clipboard/daemon.sock");
-        let _ = fs::remove_file(socket_path);
-    }
+    #[cfg(target_os = "linux")]
+    let _ = fs::remove_file(socket_path());
 }
