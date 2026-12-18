@@ -175,6 +175,13 @@ body {
   margin-bottom: 10px;
 }
 
+.storage-warning {
+  color: var(--pinned-color);
+  font-size: 12px;
+  line-height: 1.4;
+  margin-bottom: 10px;
+}
+
 .history-title {
   font-family: var(--font-display);
   font-size: 13px;
