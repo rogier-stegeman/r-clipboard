@@ -296,6 +296,19 @@ function renderEmojiGrid(query = '') {
   });
 }
 
+async function loadDesktopStatus() {
+  try {
+    const [shortcut, autoPaste] = await invoke('desktop_status');
+    document.getElementById('toggle-shortcut').textContent = shortcut || 'App launcher';
+    document.getElementById('selection-action').textContent = autoPaste ? 'Paste' : 'Copy';
+    document.getElementById('selection-guide').textContent = autoPaste
+      ? 'Select and paste item'
+      : 'Copy item, then paste manually';
+  } catch (err) {
+    console.error("Error checking desktop integration:", err);
+  }
+}
+
 // Autostart Status
 async function loadAutostart() {
   try {
@@ -307,10 +320,14 @@ async function loadAutostart() {
 }
 
 async function toggleAutostart(enabled) {
+  autostartCheckbox.disabled = true;
   try {
     await invoke('toggle_autostart', { enabled });
   } catch (err) {
+    autostartCheckbox.checked = !enabled;
     console.error("Error setting autostart:", err);
+  } finally {
+    autostartCheckbox.disabled = false;
   }
 }
 
@@ -372,7 +389,7 @@ function handleKeyboard(e) {
   }
   
   // Tab Switch shortcuts: Ctrl + 1/2/3
-  if (e.ctrlKey && ['1', '2', '3'].includes(e.key)) {
+  if ((e.ctrlKey || e.metaKey) && ['1', '2', '3'].includes(e.key)) {
     e.preventDefault();
     if (e.key === '1') switchTab('clipboard');
     if (e.key === '2') switchTab('emojis');
@@ -449,7 +466,9 @@ window.addEventListener('DOMContentLoaded', async () => {
     loadHistory();
   });
 
-  // Listen for window-shown event (emitted by Rust after xdotool gives us X11 focus)
+  listen('shortcut-registered', loadDesktopStatus);
+  loadDesktopStatus();
+
   // This is the reliable hook to focus the search input on every popup
   listen('window-shown', () => {
     loadHistory();
