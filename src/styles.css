@@ -237,7 +237,9 @@ body {
 }
 
 .clip-list {
-  overflow-y: auto;
+  --item-padding: 6px;
+  /* Keep the same text width when compact rows no longer need scrolling. */
+  overflow-y: scroll;
   flex: 1;
   min-height: 0;
   padding-bottom: 4px;
@@ -249,8 +251,9 @@ body {
   align-items: center;
   gap: 9px;
   position: relative;
-  min-height: 41px;
-  padding: 6px 7px 6px 9px;
+  /* Keep the 28px action targets and a pixel for the row divider. */
+  min-height: calc(29px + 2 * var(--item-padding));
+  padding: var(--item-padding) 7px var(--item-padding) 9px;
   border-radius: 7px;
   cursor: pointer;
 }
@@ -508,7 +511,7 @@ body {
 .settings-panel {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   height: 100%;
   overflow-y: auto;
 }
@@ -529,7 +532,7 @@ body {
   align-items: center;
   background: var(--bg-card);
   border: 1px solid var(--border-light);
-  padding: 12px 14px;
+  padding: 10px 14px;
   border-radius: 8px;
 }
 
@@ -547,6 +550,53 @@ body {
 .setting-description {
   font-size: 11px;
   color: var(--text-secondary);
+}
+
+.padding-setting {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  padding-block: 8px;
+}
+
+#padding-value {
+  color: #80baff;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+#item-padding {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 24px;
+  accent-color: var(--accent-color);
+  color-scheme: dark;
+  cursor: pointer;
+}
+
+.padding-presets {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+}
+
+.padding-presets button {
+  background: transparent;
+  border: none;
+  font: 11px/18px var(--font-primary);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.padding-presets button:first-child {
+  justify-self: start;
+}
+
+.padding-presets button:last-child {
+  justify-self: end;
+}
+
+.padding-presets button:hover {
+  color: var(--accent-color);
 }
 
 /* Autostart Toggle Switch */
@@ -603,9 +653,8 @@ input:checked + .slider:before {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  margin-top: 4px;
   border-top: 1px solid rgba(255, 255, 255, 0.05);
-  padding-top: 10px;
+  padding-top: 8px;
 }
 
 .app-version {
@@ -621,10 +670,10 @@ input:checked + .slider:before {
 }
 
 .keyboard-guide {
-  margin-top: 10px;
+  margin-top: 4px;
   background: rgba(0, 0, 0, 0.2);
   border-radius: 6px;
-  padding: 12px;
+  padding: 10px 12px;
   border: 1px solid var(--border-light);
 }
 
@@ -640,7 +689,7 @@ input:checked + .slider:before {
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
 }
 
 .keyboard-guide li {
