@@ -92,6 +92,16 @@
                 <span class="slider"></span>
               </label>
             </div>
+            <div class="setting-item padding-setting">
+              <label class="setting-label" for="item-padding">Vertical item padding</label>
+              <output id="padding-value" for="item-padding"></output>
+              <input type="range" id="item-padding" min="0" max="24" value="6" />
+              <div class="padding-presets">
+                <button type="button" data-padding="min">Compact</button>
+                <button type="button" data-padding="defaultValue">Reset to default</button>
+                <button type="button" data-padding="max">Spacious</button>
+              </div>
+            </div>
             <div class="about-section">
               <p class="app-version">r-clipboard v0.1.0</p>
               <p class="app-description">Encrypted clipboard history for Linux, Windows and macOS.</p>

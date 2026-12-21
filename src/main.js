@@ -342,6 +342,41 @@ async function toggleAutostart(enabled) {
   }
 }
 
+function setupItemPadding() {
+  const slider = document.getElementById('item-padding');
+  const output = document.getElementById('padding-value');
+
+  function applyPadding() {
+    clipList.style.setProperty('--item-padding', `${slider.value}px`);
+    output.value = `${slider.value} px`;
+    slider.setAttribute('aria-valuetext', output.value);
+  }
+
+  try {
+    slider.value = localStorage.getItem('item-padding') ?? slider.defaultValue;
+  } catch (error) {
+    console.warn('Could not load item padding:', error);
+  }
+  applyPadding();
+
+  function updatePadding() {
+    applyPadding();
+    try {
+      localStorage.setItem('item-padding', slider.value);
+    } catch (error) {
+      console.warn('Could not save item padding:', error);
+    }
+  }
+
+  slider.addEventListener('input', updatePadding);
+  document.querySelectorAll('.padding-presets button').forEach(button => {
+    button.addEventListener('click', () => {
+      slider.value = slider[button.dataset.padding];
+      updatePadding();
+    });
+  });
+}
+
 // Switch Tabs
 function switchTab(tabId) {
   currentTab = tabId;
@@ -453,6 +488,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   tabContents = document.querySelectorAll('.tab-content');
   emojiGrid = document.getElementById('emoji-grid');
   emojiCategories = document.getElementById('emoji-categories');
+  setupItemPadding();
   
   // Tab click listeners
   tabs.forEach(btn => {
