@@ -39,22 +39,33 @@ function escapeHTML(str) {
             .replace(/'/g, '&#039;');
 }
 
-// Helper: Format UNIX timestamp in a premium human-readable format
-function formatTime(timestamp) {
-  const date = new Date(timestamp);
-  const now = new Date();
-  
-  if (date.toDateString() === now.toDateString()) {
+// Keep the full timestamp available for older entries without widening the row.
+function formatTime(date) {
+  if (date.toDateString() === new Date().toDateString()) {
     return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   }
-  
-  const yesterday = new Date(now);
-  yesterday.setDate(now.getDate() - 1);
-  if (date.toDateString() === yesterday.toDateString()) {
-    return 'Yesterday ' + date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return date.toLocaleDateString([], { month: 'short', day: 'numeric' });
+}
+
+function clipIcon(type, path) {
+  return `<svg class="icon clip-icon ${type}" viewBox="0 0 24 24" aria-hidden="true"><path d="${path}" /></svg>`;
+}
+
+function textIcon(text) {
+  const value = text.trim();
+  if (/^#(?:[a-f0-9]{3}|[a-f0-9]{6})$/i.test(value)) {
+    return `<span class="color-swatch" style="background-color: ${value}"></span>`;
   }
-  
-  return date.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' ' + date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  if (/^https?:\/\//i.test(value)) {
+    return clipIcon('link', 'M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7L12 5m2 6a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7L12 19');
+  }
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
+    return clipIcon('email', 'M4 5h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2zm-1 2 9 6 9-6');
+  }
+  if (/^(?:git|npm|npx|pnpm|yarn|cargo|docker|sudo|curl)\s/.test(value)) {
+    return clipIcon('command', 'm4 6 6 6-6 6m9 0h7');
+  }
+  return clipIcon('text', 'M3 6h18M3 12h13M3 18h10');
 }
 
 // Load and render Clipboard History
@@ -92,8 +103,12 @@ function applyFilter() {
 // Render Clipboard items
 function renderClipboardList() {
   clipList.innerHTML = '';
+  document.getElementById('history-count').textContent = filteredItems.length;
   
   if (filteredItems.length === 0) {
+    document.getElementById('empty-message').textContent = searchInput.value.trim()
+      ? 'No matching clips'
+      : 'Clipboard history is empty';
     emptyState.classList.remove('hidden');
     clipList.classList.add('hidden');
     selectedIndex = -1;
@@ -116,39 +131,35 @@ function renderClipboardList() {
       card.classList.add('selected');
     }
     
-    let bodyContent = '';
-    let typeBadgeText = '';
-    
-    if (item.type === 'text') {
-      bodyContent = `<div class="clip-content">${escapeHTML(item.content)}</div>`;
-      typeBadgeText = 'Text';
-    } else if (item.type === 'image') {
-      bodyContent = `<div class="clip-content"><img class="clip-image-preview" data-img-id="${item.id}" alt="Loading image..." /></div>`;
-      typeBadgeText = `${item.width || '?'}×${item.height || '?'} Image`;
-    }
-    
+    const date = new Date(item.timestamp);
+    const isImage = item.type === 'image';
+    const preview = isImage
+      ? `<img class="clip-image-preview" data-img-id="${item.id}" alt="Image preview" />`
+      : textIcon(item.content);
+    const content = isImage
+      ? `Image <span class="clip-size">${item.width} × ${item.height}</span>`
+      : escapeHTML(item.content);
+
     card.innerHTML = `
-      ${bodyContent}
-      <div class="clip-footer">
-        <div class="clip-meta">
-          <span class="clip-time">${formatTime(item.timestamp)}</span>
-          <span class="clip-type-badge">${typeBadgeText}</span>
-        </div>
+      ${preview}
+      <div class="clip-content" title="${date.toLocaleString()}">${content}</div>
+      <div class="clip-meta">
+        <time datetime="${date.toISOString()}">${formatTime(date)}</time>
         <div class="clip-actions">
           <button class="action-btn pin-btn" title="${item.pinned ? 'Unpin' : 'Pin'}" data-action="pin">
-            <svg class="icon" viewBox="0 0 24 24" width="14" height="14">
-              <path fill="currentColor" d="M16 12V4h1V2H7v2h1v8l-2 2v2h5.2v6h1.6v-6H18v-2l-2-2z"/>
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M7 3h10m-9 0v7l-3 4v1h14v-1l-3-4V3m-4 12v6" />
             </svg>
           </button>
           <button class="action-btn delete-btn" title="Delete" data-action="delete">
-            <svg class="icon" viewBox="0 0 24 24" width="14" height="14">
-              <path fill="currentColor" d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/>
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 6h18m-12 0V3h6v3m-10 0 1 13q0 2 2 2h8q2 0 2-2l1-13m-9 4v7m4-7v7" />
             </svg>
           </button>
         </div>
       </div>
     `;
-    
+
     // Select on mouse click
     card.addEventListener('mousedown', (e) => {
       // If clicking button, don't trigger select
@@ -355,19 +366,20 @@ function switchTab(tabId) {
   
   // Custom focus rules and default initializations
   searchInput.value = '';
+  document.querySelector('.search-wrapper').classList.toggle('hidden', tabId === 'settings');
+  document.querySelector('.settings-title').classList.toggle('hidden', tabId !== 'settings');
   if (tabId === 'clipboard') {
     searchInput.placeholder = 'Search clipboard...';
-    searchInput.classList.remove('hidden');
+    searchInput.setAttribute('aria-label', 'Search clipboard');
     searchInput.focus();
     loadHistory();
   } else if (tabId === 'emojis') {
     searchInput.placeholder = 'Search emojis...';
-    searchInput.classList.remove('hidden');
+    searchInput.setAttribute('aria-label', 'Search emojis');
     searchInput.focus();
     renderEmojiCategories();
     renderEmojiGrid();
   } else if (tabId === 'settings') {
-    searchInput.classList.add('hidden');
     loadAutostart();
   }
 }
