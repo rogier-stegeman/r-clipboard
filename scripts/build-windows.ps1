@@ -62,7 +62,7 @@ try {
     $steps = @("call `"$vcvars`"")
     if ($Test) {
         $steps += "cd /d `"$repoRoot\src-tauri`""
-        $steps += "cargo test"
+        $steps += "cargo test --release"
         $steps += "cd /d `"$repoRoot`""
     }
     $steps += "npm run tauri build"
