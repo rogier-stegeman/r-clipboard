@@ -1,5 +1,7 @@
 mod desktop;
 mod history;
+#[cfg(target_os = "linux")]
+mod popup;
 
 use history::{ClipItem, History};
 #[cfg(target_os = "linux")]
@@ -224,10 +226,20 @@ pub fn run() {
                 .arg("--daemon")
                 .build(),
         )
+        .on_window_event(|window, event| {
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Focused(false)) {
+                let _ = window.hide();
+            }
+        })
         .setup(|app| {
             let app_handle = app.handle().clone();
             #[cfg(target_os = "linux")]
-            listen_for_toggle(app_handle.clone())?;
+            {
+                if let Some(window) = app.get_webview_window("main") {
+                    popup::setup(&window.gtk_window()?);
+                }
+                listen_for_toggle(app_handle.clone())?;
+            }
 
             let dir = app.path().app_local_data_dir().ok();
             let entry = keyring::Entry::new(&app.config().identifier, "history-key").ok();
@@ -239,18 +251,6 @@ pub fn run() {
             }
             if !std::env::args().any(|arg| arg == "--daemon") {
                 desktop::toggle_window(&app_handle);
-            }
-
-            // Monitor focus loss to hide
-            if let Some(window) = app_handle.get_webview_window("main") {
-                let window_clone = window.clone();
-                window.on_window_event(move |event| {
-                    if let tauri::WindowEvent::Focused(focused) = event {
-                        if !*focused {
-                            let _ = window_clone.hide();
-                        }
-                    }
-                });
             }
 
             // Clipboard monitor
