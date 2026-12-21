@@ -3228,7 +3228,9 @@ dependencies = [
  "base64 0.22.1",
  "enigo",
  "futures-util",
+ "gdkx11",
  "getrandom 0.3.4",
+ "gtk",
  "keyring",
  "png 0.17.16",
  "rusqlite",
@@ -3239,6 +3241,7 @@ dependencies = [
  "tauri-plugin-global-shortcut",
  "tauri-plugin-single-instance",
  "tempfile",
+ "x11rb",
  "zeroize",
 ]
 
