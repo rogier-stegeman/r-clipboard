@@ -18,6 +18,9 @@ let tabs;
 let tabContents;
 let emojiGrid;
 let emojiCategories;
+let symbolGrid;
+let symbolCategories;
+let symbolEmptyState;
 
 // Static Emoji Data
 const emojiData = {
@@ -27,6 +30,82 @@ const emojiData = {
   "🍏 Food": ["🍏","🍎","🍐","🍊","🍋","🍌","🍉","🍇","🍓","🫐","🍒","🍑","🥭","🍍","🥥","🥝","🍅","🍆","🥑","🥦","🥬","🥒","🌶️","🫑","🧄","🥔","🥕","🌽","🌭","🍔","🍟","🍕","🥪","🥙","🧆","🌮","🌯","🥗","🥘","🍲","🥣","🍳","🧇","🥞","🥓","🥩","🍗","🍖","🦴","🧀","🥐","🥖","🍞","🥯","🍩","🍪","🎂","🍰","🧁","🥧","🍫","🍬","🍭","🍮","🍯","🥛","☕","🍵","🍶","🍾","🍷","🍸","🍹","🍺","🍻","🥂","🥃","🥤","🧋","🧃","🧊"],
   "⚽ Sports": ["⚽","🏀","🏈","⚾","🥎","🎾","🏐","🏉","🥏","🎱","🪀","🏓"," Badminton","🏏","🎿","🏂","🛷","⛳","🏹","🎣","🤿","🥊","🥋"," skateboard","🛼","🚲","🏍️","🛵","🧗","🏃","🚶","🏊","🤽","🚣","🏄","🏇","🏋️","🧘","🎮","🕹️","🎰","🎲","🧩","♟️","🎳","🎯","🎨","🎭","🎪"],
   "🚗 Travel": ["🚗","🚕","🚙","🚌","🚎","🏎️","🚓","🚑","🚒","🚐","🛻","🚚","🚛","🚜","🛵","🚲","🛴","🛹","🛞","🚨","🚔","🚍","🚘","🚖","🚂","🚋","🚝","🚄","🚅","🚈","🚇","🚊","🚉","✈️","🛫","🛬","🛩️","🚁","🛸","🚀","⛵","🛥️","🛳️","⛴️","🚢","⚓","🛟","🛶","🗻","🌋","🏔️","🏕️","🏖️","🏜️","🏝️","🏞️","🏟️","🏛️","🛖","🏠","🏡","🏢","🏰","🗼","🎡","🎢","🎠","⛲"]
+};
+
+// Static Symbol Data: [glyph, searchable name/keywords]
+const symbolData = {
+  "Punct": [
+    ["—", "em dash"], ["–", "en dash"], ["…", "ellipsis"], ["•", "bullet"],
+    ["·", "middle dot"], ["‘", "left single quote"], ["’", "right single quote"],
+    ["“", "left double quote"], ["”", "right double quote"], ["«", "left guillemet"],
+    ["»", "right guillemet"], ["‹", "single left guillemet"], ["›", "single right guillemet"],
+    ["‚", "low single quote"], ["„", "low double quote"], ["′", "prime feet minutes"],
+    ["″", "double prime inches seconds"], ["†", "dagger"], ["‡", "double dagger"],
+    ["§", "section"], ["¶", "pilcrow paragraph"], ["¡", "inverted exclamation"],
+    ["¿", "inverted question"], ["※", "reference mark"], ["‾", "overline"],
+    ["‰", "per mille"], ["‱", "basis point per myriad"]
+  ],
+  "Currency": [
+    ["$", "dollar"], ["€", "euro"], ["£", "pound sterling"], ["¥", "yen yuan"],
+    ["¢", "cent"], ["₹", "rupee"], ["₩", "won"], ["₽", "ruble"],
+    ["₺", "lira"], ["₪", "shekel"], ["₫", "dong"], ["₱", "peso"],
+    ["฿", "baht"], ["₴", "hryvnia"], ["₦", "naira"], ["₡", "colon"],
+    ["₣", "franc"], ["₿", "bitcoin"], ["¤", "currency sign"]
+  ],
+  "Arrows": [
+    ["←", "left arrow"], ["→", "right arrow"], ["↑", "up arrow"], ["↓", "down arrow"],
+    ["↔", "left right arrow"], ["↕", "up down arrow"], ["↖", "up left arrow"],
+    ["↗", "up right arrow"], ["↘", "down right arrow"], ["↙", "down left arrow"],
+    ["⇐", "double left arrow"], ["⇒", "double right arrow"], ["⇑", "double up arrow"],
+    ["⇓", "double down arrow"], ["⇔", "double left right arrow iff"], ["⇕", "double up down arrow"],
+    ["↵", "return enter"], ["↩", "hook left arrow"], ["↪", "hook right arrow"],
+    ["↺", "counterclockwise refresh undo"], ["↻", "clockwise refresh redo"],
+    ["⇄", "swap left right"], ["⇅", "swap up down"], ["➔", "heavy right arrow"],
+    ["➜", "heavy round right arrow"], ["➤", "arrowhead"]
+  ],
+  "Math": [
+    ["±", "plus minus"], ["∓", "minus plus"], ["×", "multiply times"], ["÷", "divide"],
+    ["≠", "not equal neq"], ["≈", "approximately equal"], ["≡", "identical equivalent"],
+    ["≤", "less than or equal leq"], ["≥", "greater than or equal geq"],
+    ["≪", "much less than"], ["≫", "much greater than"], ["∞", "infinity"],
+    ["√", "square root"], ["∛", "cube root"], ["∑", "summation sum"], ["∏", "product"],
+    ["∫", "integral"], ["∂", "partial derivative"], ["∆", "delta increment"],
+    ["∇", "nabla gradient"], ["∈", "element of"], ["∉", "not element of"],
+    ["∋", "contains"], ["⊂", "subset"], ["⊃", "superset"],
+    ["⊆", "subset equal"], ["⊇", "superset equal"], ["∪", "union"], ["∩", "intersection"],
+    ["∅", "empty set null"], ["∀", "for all"], ["∃", "exists"],
+    ["¬", "not negation"], ["∧", "logical and"], ["∨", "logical or"],
+    ["⊕", "xor direct sum"], ["∴", "therefore"], ["∵", "because"],
+    ["∝", "proportional"], ["∠", "angle"], ["⊥", "perpendicular"], ["∥", "parallel"],
+    ["°", "degree"], ["¼", "one quarter"], ["½", "one half"], ["¾", "three quarters"],
+    ["⅓", "one third"], ["⅔", "two thirds"], ["⁰", "superscript 0"],
+    ["¹", "superscript 1"], ["²", "superscript 2"], ["³", "superscript 3"]
+  ],
+  "Greek": [
+    ["α", "alpha"], ["β", "beta"], ["γ", "gamma"], ["δ", "delta"], ["ε", "epsilon"],
+    ["ζ", "zeta"], ["η", "eta"], ["θ", "theta"], ["ι", "iota"], ["κ", "kappa"],
+    ["λ", "lambda"], ["μ", "mu micro"], ["ν", "nu"], ["ξ", "xi"], ["ο", "omicron"],
+    ["π", "pi"], ["ρ", "rho"], ["σ", "sigma"], ["τ", "tau"], ["υ", "upsilon"],
+    ["φ", "phi"], ["χ", "chi"], ["ψ", "psi"], ["ω", "omega"],
+    ["Α", "capital alpha"], ["Β", "capital beta"], ["Γ", "capital gamma"],
+    ["Δ", "capital delta"], ["Θ", "capital theta"], ["Λ", "capital lambda"],
+    ["Ξ", "capital xi"], ["Π", "capital pi"], ["Σ", "capital sigma"],
+    ["Φ", "capital phi"], ["Ψ", "capital psi"], ["Ω", "capital omega ohm"]
+  ],
+  "Misc": [
+    ["©", "copyright"], ["®", "registered"], ["™", "trademark"], ["℠", "service mark"],
+    ["№", "numero number"], ["✓", "check mark"], ["✔", "heavy check mark"],
+    ["✗", "ballot x cross"], ["✘", "heavy ballot x"], ["★", "black star"], ["☆", "white star"],
+    ["♪", "eighth note music"], ["♫", "beamed notes music"],
+    ["⌘", "command mac"], ["⌥", "option alt"], ["⇧", "shift"], ["⌃", "control ctrl"],
+    ["⌫", "backspace delete"], ["⎋", "escape esc"], ["⇥", "tab"], ["␣", "space"],
+    ["♥", "heart"], ["♠", "spade"], ["♣", "club"], ["♦", "diamond"],
+    ["─", "box horizontal"], ["│", "box vertical"], ["┌", "box top left"],
+    ["┐", "box top right"], ["└", "box bottom left"], ["┘", "box bottom right"],
+    ["├", "box tee right"], ["┤", "box tee left"], ["┬", "box tee down"],
+    ["┴", "box tee up"], ["┼", "box cross"],
+    ["░", "light shade"], ["▒", "medium shade"], ["▓", "dark shade"], ["█", "full block"]
+  ]
 };
 
 // Helper: Escape HTML string to prevent injection
@@ -97,6 +176,8 @@ function applyFilter() {
     renderClipboardList();
   } else if (currentTab === 'emojis') {
     renderEmojiGrid(query);
+  } else if (currentTab === 'symbols') {
+    renderSymbolGrid(query);
   }
 }
 
@@ -307,6 +388,67 @@ function renderEmojiGrid(query = '') {
   });
 }
 
+// Load and render Symbol Grid
+let activeSymbolCategory = Object.keys(symbolData)[0];
+
+function renderSymbolCategories() {
+  symbolCategories.innerHTML = '';
+  Object.keys(symbolData).forEach(cat => {
+    const btn = document.createElement('button');
+    btn.className = `cat-btn ${cat === activeSymbolCategory ? 'active' : ''}`;
+    btn.textContent = cat;
+    btn.title = cat;
+    btn.addEventListener('mousedown', () => {
+      activeSymbolCategory = cat;
+      searchInput.value = '';
+      renderSymbolCategories();
+      renderSymbolGrid();
+    });
+    symbolCategories.appendChild(btn);
+  });
+}
+
+function renderSymbolGrid(query = '') {
+  symbolGrid.innerHTML = '';
+
+  let symbolsToRender = [];
+  if (query) {
+    Object.entries(symbolData).forEach(([cat, list]) => {
+      if (cat.toLowerCase().includes(query)) {
+        symbolsToRender.push(...list);
+      } else {
+        list.forEach(entry => {
+          const [symbol, name] = entry;
+          if (symbol.includes(query) || name.toLowerCase().includes(query)) {
+            symbolsToRender.push(entry);
+          }
+        });
+      }
+    });
+  } else {
+    symbolsToRender = symbolData[activeSymbolCategory] || [];
+  }
+
+  symbolEmptyState.classList.toggle('hidden', symbolsToRender.length > 0);
+  symbolGrid.classList.toggle('hidden', symbolsToRender.length === 0);
+
+  symbolsToRender.forEach(([symbol, name]) => {
+    const btn = document.createElement('button');
+    btn.className = 'symbol-item';
+    btn.textContent = symbol;
+    btn.title = `${symbol} — ${name}`;
+    btn.setAttribute('aria-label', `${name} (${symbol})`);
+    btn.addEventListener('mousedown', async () => {
+      try {
+        await invoke('select_emoji', { text: symbol });
+      } catch (err) {
+        console.error("Symbol paste error:", err);
+      }
+    });
+    symbolGrid.appendChild(btn);
+  });
+}
+
 async function loadDesktopStatus() {
   try {
     const [shortcut, autoPaste] = await invoke('desktop_status');
@@ -414,6 +556,12 @@ function switchTab(tabId) {
     searchInput.focus();
     renderEmojiCategories();
     renderEmojiGrid();
+  } else if (tabId === 'symbols') {
+    searchInput.placeholder = 'Search symbols...';
+    searchInput.setAttribute('aria-label', 'Search symbols');
+    searchInput.focus();
+    renderSymbolCategories();
+    renderSymbolGrid();
   } else if (tabId === 'settings') {
     loadAutostart();
   }
@@ -435,12 +583,13 @@ function handleKeyboard(e) {
     return;
   }
   
-  // Tab Switch shortcuts: Ctrl + 1/2/3
-  if ((e.ctrlKey || e.metaKey) && ['1', '2', '3'].includes(e.key)) {
+  // Tab Switch shortcuts: Ctrl + 1/2/3/4
+  if ((e.ctrlKey || e.metaKey) && ['1', '2', '3', '4'].includes(e.key)) {
     e.preventDefault();
     if (e.key === '1') switchTab('clipboard');
     if (e.key === '2') switchTab('emojis');
-    if (e.key === '3') switchTab('settings');
+    if (e.key === '3') switchTab('symbols');
+    if (e.key === '4') switchTab('settings');
     return;
   }
   
@@ -488,6 +637,9 @@ window.addEventListener('DOMContentLoaded', async () => {
   tabContents = document.querySelectorAll('.tab-content');
   emojiGrid = document.getElementById('emoji-grid');
   emojiCategories = document.getElementById('emoji-categories');
+  symbolGrid = document.getElementById('symbol-grid');
+  symbolCategories = document.getElementById('symbol-categories');
+  symbolEmptyState = document.getElementById('symbol-empty-state');
   setupItemPadding();
   
   // Tab click listeners
