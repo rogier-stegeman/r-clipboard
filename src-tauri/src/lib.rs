@@ -227,7 +227,10 @@ pub fn run() {
                 .build(),
         )
         .on_window_event(|window, event| {
-            if window.label() == "main" && matches!(event, tauri::WindowEvent::Focused(false)) {
+            if window.label() == "main"
+                && matches!(event, tauri::WindowEvent::Focused(false))
+                && !desktop::recently_shown()
+            {
                 let _ = window.hide();
             }
         })
