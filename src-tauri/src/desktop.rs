@@ -1,8 +1,19 @@
+use std::sync::Mutex;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, WebviewWindow};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_global_shortcut::{Builder, ShortcutState};
+
+static LAST_SHOWN: Mutex<Option<Instant>> = Mutex::new(None);
+
+pub fn recently_shown() -> bool {
+    LAST_SHOWN
+        .lock()
+        .ok()
+        .and_then(|guard| *guard)
+        .is_some_and(|t| t.elapsed() < Duration::from_millis(400))
+}
 
 #[tauri::command]
 pub fn get_autostart_status(app: AppHandle) -> Result<bool, String> {
@@ -122,6 +133,9 @@ pub fn toggle_window(app: &AppHandle) {
     if window.is_visible().unwrap_or(false) {
         let _ = window.hide();
         return;
+    }
+    if let Ok(mut guard) = LAST_SHOWN.lock() {
+        *guard = Some(Instant::now());
     }
     let _ = position_window(&window);
     #[cfg(target_os = "macos")]
