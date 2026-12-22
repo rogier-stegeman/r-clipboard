@@ -182,7 +182,8 @@ body {
 }
 
 #tab-settings,
-#tab-emojis {
+#tab-emojis,
+#tab-symbols {
   padding: 10px 6px;
 }
 
@@ -430,8 +431,9 @@ body {
   display: none !important;
 }
 
-/* Emojis Layout styles */
-.emoji-categories {
+/* Emojis & Symbols Layout styles */
+.emoji-categories,
+.symbol-categories {
   display: flex;
   gap: 4px;
   margin-bottom: 12px;
@@ -440,7 +442,8 @@ body {
   scrollbar-width: none;
 }
 
-.emoji-categories::-webkit-scrollbar {
+.emoji-categories::-webkit-scrollbar,
+.symbol-categories::-webkit-scrollbar {
   display: none;
 }
 
@@ -456,6 +459,11 @@ body {
   flex-shrink: 0;
 }
 
+.symbol-categories .cat-btn {
+  font-size: 12px;
+  padding: 5px 8px;
+}
+
 .cat-btn:hover {
   background: var(--bg-card-hover);
 }
@@ -465,7 +473,8 @@ body {
   color: var(--accent-color);
 }
 
-.emoji-grid {
+.emoji-grid,
+.symbol-grid {
   display: grid;
   grid-template-columns: repeat(8, minmax(0, 1fr));
   align-content: start;
@@ -476,7 +485,8 @@ body {
   padding: 3px 5px 3px 2px;
 }
 
-.emoji-item {
+.emoji-item,
+.symbol-item {
   min-width: 0;
   aspect-ratio: 1;
   display: flex;
@@ -488,15 +498,23 @@ body {
   transition: var(--transition-fast);
   background: transparent;
   border: 1px solid transparent;
+  color: var(--text-primary);
 }
 
-.emoji-item:hover {
+.symbol-item {
+  font-family: var(--font-primary);
+  font-size: 17px;
+}
+
+.emoji-item:hover,
+.symbol-item:hover {
   background: var(--bg-card-hover);
   border-color: var(--border-light);
   transform: scale(1.15);
 }
 
-.emoji-item.selected {
+.emoji-item.selected,
+.symbol-item.selected {
   background: var(--bg-card-active);
   border-color: var(--accent-color);
   box-shadow: 0 0 6px var(--accent-glow);
@@ -741,6 +759,7 @@ kbd {
 .content-area::-webkit-scrollbar,
 .clip-list::-webkit-scrollbar,
 .emoji-grid::-webkit-scrollbar,
+.symbol-grid::-webkit-scrollbar,
 .settings-panel::-webkit-scrollbar {
   width: 5px;
   height: 5px;
@@ -749,6 +768,7 @@ kbd {
 .content-area::-webkit-scrollbar-track,
 .clip-list::-webkit-scrollbar-track,
 .emoji-grid::-webkit-scrollbar-track,
+.symbol-grid::-webkit-scrollbar-track,
 .settings-panel::-webkit-scrollbar-track {
   background: transparent;
 }
@@ -756,6 +776,7 @@ kbd {
 .content-area::-webkit-scrollbar-thumb,
 .clip-list::-webkit-scrollbar-thumb,
 .emoji-grid::-webkit-scrollbar-thumb,
+.symbol-grid::-webkit-scrollbar-thumb,
 .settings-panel::-webkit-scrollbar-thumb {
   background: rgba(255, 255, 255, 0.12);
   border-radius: 10px;
@@ -764,6 +785,7 @@ kbd {
 .content-area::-webkit-scrollbar-thumb:hover,
 .clip-list::-webkit-scrollbar-thumb:hover,
 .emoji-grid::-webkit-scrollbar-thumb:hover,
+.symbol-grid::-webkit-scrollbar-thumb:hover,
 .settings-panel::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, 0.25);
 }

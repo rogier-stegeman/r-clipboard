@@ -35,7 +35,12 @@
               <path d="M9 9.5v.5m6-.5v.5m-7 4q4 5 8 0" />
             </svg>
           </button>
-          <button class="tab-btn" data-tab="settings" id="btn-tab-settings" title="Settings (Ctrl+3)">
+          <button class="tab-btn" data-tab="symbols" id="btn-tab-symbols" title="Symbols Panel (Ctrl+3)">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 19h4v-2a6.5 6.5 0 1 1 6 0v2h4" />
+            </svg>
+          </button>
+          <button class="tab-btn" data-tab="settings" id="btn-tab-settings" title="Settings (Ctrl+4)">
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
               <circle cx="12" cy="12" r="3.3" />
               <path d="M10 2h4l.7 2.6 2.3 1.3 2.6-.6 2 3.4-1.9 2v2.6l1.9 2-2 3.4-2.6-.6-2.3 1.3L14 22h-4l-.7-2.6L7 18.1l-2.6.6-2-3.4 1.9-2v-2.6l-1.9-2 2-3.4 2.6.6 2.3-1.3z" />
@@ -78,6 +83,19 @@
           </div>
         </div>
 
+        <!-- Symbols Tab -->
+        <div id="tab-symbols" class="tab-content">
+          <div id="symbol-categories" class="symbol-categories">
+            <!-- Dynamic category buttons -->
+          </div>
+          <div id="symbol-grid" class="symbol-grid">
+            <!-- Dynamic symbols loaded here -->
+          </div>
+          <div id="symbol-empty-state" class="empty-state hidden">
+            <p>No matching symbols</p>
+          </div>
+        </div>
+
         <!-- Settings Tab -->
         <div id="tab-settings" class="tab-content">
           <div class="settings-panel">
@@ -114,7 +132,7 @@
                   <li><span><kbd>Del</kbd> / <kbd>Backspace</kbd></span> Delete selected item</li>
                   <li><span><kbd>P</kbd> / <kbd>Space</kbd></span> Pin / Unpin selected item</li>
                   <li><kbd>Esc</kbd> Close clipboard window</li>
-                  <li><kbd>Ctrl+1 / 2 / 3</kbd> Switch tabs</li>
+                  <li><kbd>Ctrl+1 / 2 / 3 / 4</kbd> Switch tabs</li>
                 </ul>
               </div>
             </div>
