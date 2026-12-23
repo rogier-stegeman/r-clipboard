@@ -451,7 +451,14 @@ function renderSymbolGrid(query = '') {
 
 async function loadDesktopStatus() {
   try {
-    const [shortcut, autoPaste] = await invoke('desktop_status');
+    const [shortcut, autoPaste, editable] = await invoke('desktop_status');
+    const input = document.getElementById('shortcut-input');
+    input.value = shortcut || '';
+    input.disabled = !editable;
+    document.querySelector('#shortcut-form button').hidden = !editable;
+    document.getElementById('shortcut-help').textContent = editable
+      ? 'Type a combination such as Super+V or Ctrl+Shift+V.'
+      : 'Manage this shortcut in your desktop settings.';
     document.getElementById('toggle-shortcut').textContent = shortcut || 'App launcher';
     document.getElementById('selection-action').textContent = autoPaste ? 'Paste' : 'Copy';
     document.getElementById('selection-guide').textContent = autoPaste
@@ -459,6 +466,27 @@ async function loadDesktopStatus() {
       : 'Copy item, then paste manually';
   } catch (err) {
     console.error("Error checking desktop integration:", err);
+  }
+}
+
+async function saveShortcut(event) {
+  event.preventDefault();
+  const button = event.currentTarget.querySelector('button');
+  const help = document.getElementById('shortcut-help');
+  const input = document.getElementById('shortcut-input');
+  const value = input.value.split('+').map(part => {
+    const key = part.trim().toLowerCase();
+    return key.charAt(0).toUpperCase() + key.slice(1);
+  }).join('+');
+  button.disabled = true;
+  try {
+    await invoke('set_shortcut', { value });
+    await loadDesktopStatus();
+    help.textContent = 'Shortcut saved.';
+  } catch (error) {
+    help.textContent = String(error);
+  } finally {
+    button.disabled = false;
   }
 }
 
@@ -564,11 +592,13 @@ function switchTab(tabId) {
     renderSymbolGrid();
   } else if (tabId === 'settings') {
     loadAutostart();
+    loadDesktopStatus();
   }
 }
 
 // Keyboard Navigation & Shortcuts
 function handleKeyboard(e) {
+  if (e.target.id === 'shortcut-input' && e.key !== 'Escape') return;
   // Focus Search input on '/' if not already focused
   if (e.key === '/' && document.activeElement !== searchInput) {
     e.preventDefault();
@@ -658,6 +688,8 @@ window.addEventListener('DOMContentLoaded', async () => {
     toggleAutostart(e.target.checked);
   });
   
+  document.getElementById('shortcut-form').addEventListener('submit', saveShortcut);
+
   // Global keyboard shortcuts
   window.addEventListener('keydown', handleKeyboard);
   

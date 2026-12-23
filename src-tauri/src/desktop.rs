@@ -3,7 +3,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, WebviewWindow};
 use tauri_plugin_autostart::ManagerExt;
-use tauri_plugin_global_shortcut::{Builder, ShortcutState};
+#[path = "shortcut.rs"]
+mod shortcut;
+pub use shortcut::register as register_shortcut;
 
 static LAST_SHOWN: Mutex<Option<Instant>> = Mutex::new(None);
 
@@ -37,45 +39,19 @@ fn wayland() -> bool {
             || std::env::var_os("WAYLAND_DISPLAY").is_some())
 }
 
-struct ShortcutLabel(String);
-
 #[tauri::command]
-pub fn desktop_status(app: AppHandle) -> (Option<String>, bool) {
-    let shortcut = app
-        .try_state::<ShortcutLabel>()
-        .map(|label| label.0.clone());
-    (shortcut, !wayland())
+pub fn desktop_status(app: AppHandle) -> (Option<String>, bool, bool) {
+    #[cfg(target_os = "linux")]
+    if let Some(settings) = shortcut::launcher() {
+        return (shortcut::launcher_label(&settings), !wayland(), true);
+    }
+    let label = app.state::<shortcut::Binding>().0.lock().unwrap().clone();
+    (label, !wayland(), !wayland())
 }
 
-pub fn register_shortcut(app: &AppHandle) -> tauri::Result<()> {
-    #[cfg(target_os = "linux")]
-    if wayland() {
-        let handle = app.clone();
-        tauri::async_runtime::spawn(async move {
-            if let Err(err) = wayland_shortcut(&handle).await {
-                eprintln!("Desktop shortcut unavailable: {err}");
-            }
-        });
-        return Ok(());
-    }
-
-    let plugin = Builder::new()
-        .with_shortcut("CmdOrCtrl+Shift+V")
-        .expect("Invalid clipboard shortcut")
-        .with_handler(|app, _, event| {
-            if event.state() == ShortcutState::Pressed {
-                toggle_window(app);
-            }
-        })
-        .build();
-    app.plugin(plugin)?;
-    let label = if cfg!(target_os = "macos") {
-        "Cmd+Shift+V"
-    } else {
-        "Ctrl+Shift+V"
-    };
-    app.manage(ShortcutLabel(label.into()));
-    Ok(())
+#[tauri::command]
+pub fn set_shortcut(app: AppHandle, value: String) -> Result<(), String> {
+    shortcut::save(&app, value)
 }
 
 #[cfg(target_os = "linux")]
@@ -87,13 +63,14 @@ async fn wayland_shortcut(app: &AppHandle) -> ashpd::Result<()> {
     let session = portal.create_session().await?;
     let mut events = portal.receive_activated().await?;
     let shortcut =
-        NewShortcut::new("toggle", "Toggle clipboard history").preferred_trigger("CTRL+SHIFT+v");
+        NewShortcut::new("toggle", "Toggle clipboard history").preferred_trigger("LOGO+v");
     let bindings = portal
         .bind_shortcuts(&session, &[shortcut], None)
         .await?
         .response()?;
     if let Some(binding) = bindings.shortcuts().iter().find(|s| s.id() == "toggle") {
-        app.manage(ShortcutLabel(binding.trigger_description().to_owned()));
+        *app.state::<shortcut::Binding>().0.lock().unwrap() =
+            Some(binding.trigger_description().to_owned());
         let _ = app.emit("shortcut-registered", ());
         while let Some(event) = events.next().await {
             if event.shortcut_id() == "toggle" {
