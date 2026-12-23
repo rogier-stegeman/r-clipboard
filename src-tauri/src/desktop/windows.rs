@@ -1,16 +1,16 @@
 use super::{cursor_monitor, popup_config, show_window};
-use std::{collections::HashMap, sync::mpsc, thread};
-use tauri::{AppHandle, Manager, PhysicalPosition, WebviewWindow, WebviewWindowBuilder};
+use std::{sync::mpsc, thread};
+use tauri::{AppHandle, Manager, Monitor, WebviewWindow, WebviewWindowBuilder};
 
 struct Toggle(mpsc::Sender<AppHandle>);
 
 // WebView2 must be created outside the event handler. Serialize requests so
-// two quick shortcuts cannot create two windows for the same display.
+// two quick shortcuts cannot create two windows for the same scale.
 pub fn setup_popups(app: &AppHandle) {
     let (sender, receiver) = mpsc::channel::<AppHandle>();
     app.manage(Toggle(sender));
     thread::spawn(move || {
-        let mut labels = HashMap::new();
+        let mut main_dpi = None;
         for app in receiver {
             if let Some(visible) = app
                 .webview_windows()
@@ -22,8 +22,8 @@ pub fn setup_popups(app: &AppHandle) {
             }
             let destination = cursor_monitor(&app);
             let popup = destination.as_ref().and_then(|(_, monitor)| {
-                popup_for_monitor(&app, *monitor.position(), &mut labels)
-                    .map_err(|e| eprintln!("Could not create monitor popup: {e}"))
+                popup_for_scale(&app, monitor, &mut main_dpi)
+                    .map_err(|e| eprintln!("Could not create popup: {e}"))
                     .ok()
             });
             if let Some(window) = popup.or_else(|| app.get_webview_window("main")) {
@@ -39,38 +39,50 @@ pub fn toggle_window(app: &AppHandle) {
     }
 }
 
-fn popup_for_monitor(
-    app: &AppHandle,
-    origin: PhysicalPosition<i32>,
-    labels: &mut HashMap<PhysicalPosition<i32>, String>,
-) -> tauri::Result<WebviewWindow> {
-    // Drop unused WebViews after a display is disconnected or rearranged.
-    // The initial main window can be reassigned to the next new display.
-    if let Ok(monitors) = app.available_monitors() {
-        labels.retain(|position, label| {
-            if monitors.iter().any(|m| m.position() == position) {
-                return true;
-            }
-            if label != "main" {
-                if let Some(window) = app.get_webview_window(label) {
-                    let _ = window.destroy();
-                }
-            }
-            false
-        });
+fn monitor_dpi(monitor: &Monitor) -> u32 {
+    // Windows reports scale as the effective DPI divided by 96.
+    (monitor.scale_factor() * 96.0).round() as u32
+}
+
+fn popup_label(dpi: u32, main_dpi: u32) -> String {
+    if dpi == main_dpi {
+        "main".to_string()
+    } else {
+        format!("popup-{dpi}")
     }
-    let main_in_use = labels.values().any(|label| label == "main");
-    let label = labels.entry(origin).or_insert_with(|| {
-        if main_in_use {
-            format!("popup-{}-{}", origin.x, origin.y)
-        } else {
-            "main".to_string()
+}
+
+fn popup_for_scale(
+    app: &AppHandle,
+    monitor: &Monitor,
+    main_dpi: &mut Option<u32>,
+) -> tauri::Result<WebviewWindow> {
+    let dpi = monitor_dpi(monitor);
+    let main_dpi = main_dpi.get_or_insert(dpi);
+
+    // Reassign the initial window if its scale disappears. Keep secondary
+    // windows while at least one display still needs their scale.
+    if let Ok(monitors) = app.available_monitors() {
+        let scales: Vec<_> = monitors.iter().map(monitor_dpi).collect();
+        if !scales.contains(main_dpi) {
+            *main_dpi = dpi;
         }
-    });
-    if let Some(window) = app.get_webview_window(label) {
+        for (label, window) in app.webview_windows() {
+            if label.starts_with("popup-")
+                && !scales
+                    .iter()
+                    .any(|&scale| popup_label(scale, *main_dpi) == label)
+            {
+                let _ = window.destroy();
+            }
+        }
+    }
+
+    let label = popup_label(dpi, *main_dpi);
+    if let Some(window) = app.get_webview_window(&label) {
         return Ok(window);
     }
     let mut config = popup_config(app)?.clone();
-    config.label.clone_from(label);
+    config.label = label;
     WebviewWindowBuilder::from_config(app, &config)?.build()
 }
