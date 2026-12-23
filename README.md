@@ -1,10 +1,15 @@
-# Tauri + Vanilla
+# r-clipboard
 
-This template should help get you started developing with Tauri in vanilla HTML, CSS and Javascript.
+Download an installer from [GitHub Releases](https://github.com/rogier-stegeman/r-clipboard/releases). You need access to this private repository. You can install the app without Git, Rust or Node.js. Older releases may only have Windows installers.
 
-## Recommended IDE Setup
+| Platform | Download | Installation |
+| --- | --- | --- |
+| Windows x64 | `-setup.exe` or `.msi` | Run one installer. |
+| Debian or Ubuntu x64 | `.deb` | Run `sudo apt install ./r-clipboard_*.deb` from the directory containing the downloaded package. |
+| Other Linux x64 | `.AppImage` | Mark the file executable and run it. Install `xdotool` for automatic paste on X11. On Wayland, paste manually after selecting an item. |
+| macOS, Apple silicon or Intel | Universal `.dmg` | Open the image and drag r-clipboard to Applications. Automatic paste requires Accessibility permission. |
 
-- [VS Code](https://code.visualstudio.com/) + [Tauri](https://marketplace.visualstudio.com/items?itemName=tauri-apps.tauri-vscode) + [rust-analyzer](https://marketplace.visualstudio.com/items?itemName=rust-lang.rust-analyzer)
+The macOS build has no Apple Developer ID signature or notarization. Gatekeeper may block it.
 
 ## Clipboard storage
 
