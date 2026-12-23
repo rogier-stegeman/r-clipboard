@@ -18,6 +18,12 @@ pub struct ClipItem {
     pub height: Option<u32>,
 }
 
+#[derive(Serialize)]
+pub struct HistorySnapshot {
+    revision: u64,
+    items: Vec<ClipItem>,
+}
+
 pub struct History {
     db: Connection,
     pub persistent: bool,
@@ -97,7 +103,20 @@ impl History {
         Ok(Self { db, persistent })
     }
 
-    pub fn items(&self) -> Result<Vec<ClipItem>> {
+    pub fn items_since(&self, last_revision: Option<u64>) -> Result<Option<HistorySnapshot>> {
+        // All popups share this connection, so its change count covers copies,
+        // pinning, deletion and clearing for the lifetime of the app.
+        let revision = self.db.total_changes();
+        if last_revision == Some(revision) {
+            return Ok(None);
+        }
+        Ok(Some(HistorySnapshot {
+            revision,
+            items: self.items()?,
+        }))
+    }
+
+    fn items(&self) -> Result<Vec<ClipItem>> {
         let mut statement = self.db.prepare(
             "SELECT id, content, timestamp, pinned, width, height
              FROM clips ORDER BY pinned DESC, timestamp DESC, id DESC",
@@ -194,6 +213,30 @@ mod tests {
     use super::*;
     use keyring::mock::MockCredential;
     use std::fs;
+
+    #[test]
+    fn popups_only_fetch_changes_since_their_last_snapshot() {
+        let mut history = History::open(None, None).unwrap();
+        let initial = history.items_since(None).unwrap().unwrap();
+        assert!(initial.items.is_empty());
+        let hidden = Some(initial.revision);
+
+        history.save_text("keep").unwrap();
+        let visible = history.items_since(hidden).unwrap().unwrap();
+        let id = visible.items[0].id;
+        history.toggle_pin(id).unwrap();
+        history.save_text("temporary").unwrap();
+        history.clear_unpinned().unwrap();
+
+        let reopened = history.items_since(hidden).unwrap().unwrap();
+        assert_eq!(reopened.items.len(), 1);
+        assert!(reopened.items[0].pinned);
+        assert_ne!(visible.revision, reopened.revision);
+        assert!(history
+            .items_since(Some(reopened.revision))
+            .unwrap()
+            .is_none());
+    }
 
     #[test]
     fn encrypted_history_reopens_only_with_its_key() {

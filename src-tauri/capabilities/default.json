@@ -4,7 +4,6 @@
   "description": "Capabilities for clipboard popup windows",
   "windows": ["main", "popup-*"],
   "permissions": [
-    "core:default",
-    "core:window:allow-hide"
+    "core:default"
   ]
 }

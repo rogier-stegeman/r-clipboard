@@ -1,12 +1,37 @@
-use super::{cursor_monitor, popup_config, show_window};
+use super::{cursor_monitor, hide_popup, popup_config, show_window};
 use std::{sync::mpsc, thread};
 use tauri::{AppHandle, Manager, Monitor, WebviewWindow, WebviewWindowBuilder};
+use webview2_com::Microsoft::Web::WebView2::Win32::{
+    ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
+    COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+};
+use windows_core::Interface;
 
 struct Toggle(mpsc::Sender<AppHandle>);
+
+pub(super) fn set_memory_target(window: &WebviewWindow, active: bool) {
+    let target = if active {
+        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
+    } else {
+        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
+    };
+    // SAFETY: with_webview runs on the UI thread that owns the COM controller.
+    // Older runtimes without ICoreWebView2_19 keep their default memory policy.
+    let _ = window.with_webview(move |webview| unsafe {
+        if let Ok(core) = webview.controller().CoreWebView2() {
+            if let Ok(view) = core.cast::<ICoreWebView2_19>() {
+                let _ = view.SetMemoryUsageTargetLevel(target);
+            }
+        }
+    });
+}
 
 // WebView2 must be created outside the event handler. Serialize requests so
 // two quick shortcuts cannot create two windows for the same scale.
 pub fn setup_popups(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        set_memory_target(&window, false);
+    }
     let (sender, receiver) = mpsc::channel::<AppHandle>();
     app.manage(Toggle(sender));
     thread::spawn(move || {
@@ -14,10 +39,10 @@ pub fn setup_popups(app: &AppHandle) {
         for app in receiver {
             if let Some(visible) = app
                 .webview_windows()
-                .values()
+                .into_values()
                 .find(|w| w.is_visible().unwrap_or(false))
             {
-                let _ = visible.hide();
+                let _ = hide_popup(visible);
                 continue;
             }
             let destination = cursor_monitor(&app);

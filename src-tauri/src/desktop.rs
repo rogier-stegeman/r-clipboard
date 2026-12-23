@@ -17,9 +17,19 @@ pub use windows::{setup_popups, toggle_window};
 static LAST_SHOWN: Mutex<Option<Instant>> = Mutex::new(None);
 static FOCUS_CHANGE: AtomicUsize = AtomicUsize::new(0);
 
-pub fn focus_changed(window: &tauri::Window, focused: bool) {
+// Match Tauri's asynchronous hide command so GTK can finish handling Escape.
+#[tauri::command(async)]
+pub fn hide_popup(window: WebviewWindow) -> Result<(), String> {
+    window.hide().map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    windows::set_memory_target(&window, false);
+    Ok(())
+}
+
+pub fn focus_changed(window: WebviewWindow, focused: bool) {
     let change = FOCUS_CHANGE.fetch_add(1, Ordering::Relaxed) + 1;
-    if focused {
+    // Explicit hides also generate a blur. Don't hide or trim the popup twice.
+    if focused || !window.is_visible().unwrap_or(true) {
         return;
     }
     let grace = LAST_SHOWN
@@ -28,18 +38,17 @@ pub fn focus_changed(window: &tauri::Window, focused: bool) {
         .and_then(|guard| *guard)
         .and_then(|t| Duration::from_millis(400).checked_sub(t.elapsed()));
     let Some(remaining) = grace else {
-        let _ = window.hide();
+        let _ = hide_popup(window);
         return;
     };
 
     // Focus can bounce while a popup opens. Dismiss a genuine early blur
     // only if focus didn't return and no other popup opened in the meantime.
-    let popup = window.clone();
     thread::spawn(move || {
         thread::sleep(remaining);
-        let _ = popup.app_handle().clone().run_on_main_thread(move || {
+        let _ = window.app_handle().clone().run_on_main_thread(move || {
             if FOCUS_CHANGE.load(Ordering::Relaxed) == change {
-                let _ = popup.hide();
+                let _ = hide_popup(window);
             }
         });
     });
@@ -220,7 +229,7 @@ pub fn toggle_window(app: &AppHandle) {
         return;
     };
     if window.is_visible().unwrap_or(false) {
-        let _ = window.hide();
+        let _ = hide_popup(window);
         return;
     }
     show_window(&window, cursor_monitor(app));
@@ -239,15 +248,21 @@ fn show_window(
     }
     #[cfg(target_os = "macos")]
     let _ = window.app_handle().show();
-    let _ = window.show();
+    #[cfg(windows)]
+    windows::set_memory_target(window, true);
+    if window.show().is_err() {
+        #[cfg(windows)]
+        windows::set_memory_target(window, false);
+        return;
+    }
     let _ = window.set_focus();
     let _ = window.emit_to(window.label(), "window-shown", ());
 }
 
 pub fn paste_selection(app: &AppHandle) -> Result<(), String> {
-    for window in app.webview_windows().values() {
+    for window in app.webview_windows().into_values() {
         if window.is_visible().map_err(|e| e.to_string())? {
-            window.hide().map_err(|e| e.to_string())?;
+            hide_popup(window)?;
         }
     }
     // Hiding only the window on macOS leaves our app as the keyboard target.
