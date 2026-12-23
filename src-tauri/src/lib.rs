@@ -309,6 +309,7 @@ pub fn run() {
             get_image_thumbnail,
             desktop::hide_popup,
             desktop::desktop_status,
+            desktop::set_shortcut,
             desktop::get_autostart_status,
             desktop::toggle_autostart
         ])
