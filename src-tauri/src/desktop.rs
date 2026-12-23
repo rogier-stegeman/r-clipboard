@@ -1,7 +1,10 @@
 use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, WebviewWindow};
+use tauri::{
+    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, PhysicalRect, PhysicalSize,
+    WebviewWindow,
+};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_global_shortcut::{Builder, ShortcutState};
 
@@ -104,24 +107,73 @@ async fn wayland_shortcut(app: &AppHandle) -> ashpd::Result<()> {
     session.close().await
 }
 
+fn popup_size(
+    logical: LogicalSize<f64>,
+    scale: f64,
+    available: PhysicalSize<u32>,
+) -> PhysicalSize<u32> {
+    let size = logical.to_physical::<u32>(scale);
+    PhysicalSize::new(
+        size.width.min(available.width),
+        size.height.min(available.height),
+    )
+}
+
+fn popup_position(
+    cursor: PhysicalPosition<f64>,
+    area: &PhysicalRect<i32, u32>,
+    outer: PhysicalSize<u32>,
+) -> PhysicalPosition<i32> {
+    let left = area.position.x;
+    let top = area.position.y;
+    let right = left + area.size.width.saturating_sub(outer.width) as i32;
+    let bottom = top + area.size.height.saturating_sub(outer.height) as i32;
+    let x = cursor.x as i32 - outer.width as i32 / 2;
+    let mut y = cursor.y as i32 + 10;
+    if y > bottom {
+        y = cursor.y as i32 - outer.height as i32 - 10;
+    }
+    PhysicalPosition::new(x.clamp(left, right), y.clamp(top, bottom))
+}
+
 fn position_window(window: &WebviewWindow) -> tauri::Result<()> {
     let cursor = window.cursor_position()?;
-    if let Some(monitor) = window.monitor_from_point(cursor.x, cursor.y)? {
-        let area = monitor.work_area();
-        let size = window.outer_size()?;
-        let left = area.position.x;
-        let top = area.position.y;
-        let right = left + area.size.width.saturating_sub(size.width) as i32;
-        let bottom = top + area.size.height.saturating_sub(size.height) as i32;
-        let x = cursor.x as i32 - size.width as i32 / 2;
-        let mut y = cursor.y as i32 + 10;
-        if y > bottom {
-            y = cursor.y as i32 - size.height as i32 - 10;
+    let Some(monitor) = window.monitor_from_point(cursor.x, cursor.y)? else {
+        return Ok(());
+    };
+    let area = monitor.work_area();
+    let config = window
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|config| config.label == window.label())
+        .ok_or(tauri::Error::WindowNotFound)?;
+    let target = popup_size(
+        LogicalSize::new(config.width, config.height),
+        monitor.scale_factor(),
+        area.size,
+    );
+
+    // Position the full window, including any native frame. Before the first
+    // show GTK may only report a 1x1 placeholder.
+    let mut outer = window.outer_size()?;
+    if outer.width <= 1 || outer.height <= 1 {
+        outer = target;
+    }
+    window.set_position(popup_position(cursor, area, outer))?;
+
+    #[cfg(windows)]
+    {
+        // Let Windows handle the monitor change first. Only correct the client
+        // area if it kept the wrong size, then use the actual frame for placement.
+        if window.inner_size()? != target {
+            window.set_size(target)?;
         }
-        window.set_position(PhysicalPosition::new(
-            x.clamp(left, right),
-            y.clamp(top, bottom),
-        ))?;
+        let scaled_outer = window.outer_size()?;
+        if scaled_outer != outer {
+            window.set_position(popup_position(cursor, area, scaled_outer))?;
+        }
     }
     Ok(())
 }
@@ -198,4 +250,35 @@ fn send_paste() -> Result<(), Box<dyn std::error::Error>> {
     keyboard.key(modifier, Direction::Release)?;
     result?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn popup_placement_includes_the_native_frame_after_a_scale_change() {
+        let area = PhysicalRect {
+            position: PhysicalPosition::new(-3840, -360),
+            size: PhysicalSize::new(3840, 2100),
+        };
+        let cursor = PhysicalPosition::new(-5.0, 1700.0);
+        let popup = LogicalSize::new(380.0, 550.0);
+        assert_eq!(
+            popup_size(popup, 1.0, area.size),
+            PhysicalSize::new(380, 550)
+        );
+        assert_eq!(
+            popup_size(popup, 1.5, area.size),
+            PhysicalSize::new(570, 825)
+        );
+
+        // A 380x550 popup at 150% has a 570x825 client area. The native
+        // frame also needs to fit above the taskbar and left of the next display.
+        let outer = PhysicalSize::new(594, 839);
+        assert_eq!(
+            popup_position(cursor, &area, outer),
+            PhysicalPosition::new(-594, 851)
+        );
+    }
 }
