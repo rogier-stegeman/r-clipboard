@@ -3,7 +3,7 @@ mod history;
 #[cfg(target_os = "linux")]
 mod popup;
 
-use history::{ClipItem, History};
+use history::{History, HistorySnapshot};
 #[cfg(target_os = "linux")]
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
@@ -99,9 +99,17 @@ fn monitor_clipboard(app_handle: tauri::AppHandle) {
             continue;
         };
         if saved.is_ok() {
-            let _ = app_handle.emit("history-updated", ());
+            notify_history_changed(&app_handle);
         } else {
             eprintln!("Could not save clipboard item");
+        }
+    }
+}
+
+fn notify_history_changed(app: &tauri::AppHandle) {
+    for window in app.webview_windows().values() {
+        if window.is_visible().unwrap_or(false) {
+            let _ = window.emit_to(window.label(), "history-updated", ());
         }
     }
 }
@@ -109,8 +117,17 @@ fn monitor_clipboard(app_handle: tauri::AppHandle) {
 // Commands
 
 #[tauri::command]
-fn get_history(app: tauri::AppHandle) -> Result<Vec<ClipItem>, String> {
-    history(&app)?.items().map_err(|e| e.to_string())
+fn get_history(
+    window: tauri::WebviewWindow,
+    revision: Option<u64>,
+) -> Result<Option<HistorySnapshot>, String> {
+    // The popup may have closed while its refresh was queued.
+    if !window.is_visible().map_err(|e| e.to_string())? {
+        return Ok(None);
+    }
+    history(window.app_handle())?
+        .items_since(revision)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -121,21 +138,21 @@ fn is_history_persistent(app: tauri::AppHandle) -> Result<bool, String> {
 #[tauri::command]
 fn delete_item(id: i64, app: tauri::AppHandle) -> Result<(), String> {
     history(&app)?.delete(id).map_err(|e| e.to_string())?;
-    let _ = app.emit("history-updated", ());
+    notify_history_changed(&app);
     Ok(())
 }
 
 #[tauri::command]
 fn toggle_pin(id: i64, app: tauri::AppHandle) -> Result<(), String> {
     history(&app)?.toggle_pin(id).map_err(|e| e.to_string())?;
-    let _ = app.emit("history-updated", ());
+    notify_history_changed(&app);
     Ok(())
 }
 
 #[tauri::command]
 fn clear_all(app: tauri::AppHandle) -> Result<(), String> {
     history(&app)?.clear_unpinned().map_err(|e| e.to_string())?;
-    let _ = app.emit("history-updated", ());
+    notify_history_changed(&app);
     Ok(())
 }
 
@@ -245,7 +262,9 @@ pub fn run() {
         .on_window_event(|window, event| {
             if window.label() == "main" || window.label().starts_with("popup-") {
                 if let tauri::WindowEvent::Focused(focused) = event {
-                    desktop::focus_changed(window, *focused);
+                    if let Some(popup) = window.get_webview_window(window.label()) {
+                        desktop::focus_changed(popup, *focused);
+                    }
                 }
             }
         })
@@ -288,6 +307,7 @@ pub fn run() {
             select_item,
             select_emoji,
             get_image_thumbnail,
+            desktop::hide_popup,
             desktop::desktop_status,
             desktop::get_autostart_status,
             desktop::toggle_autostart

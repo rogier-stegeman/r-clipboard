@@ -4,6 +4,7 @@ const { getCurrentWindow } = window.__TAURI__.window;
 
 // State Variables
 let currentTab = 'clipboard';
+let historyRevision = null;
 let clipItems = [];
 let selectedIndex = -1;
 let filteredItems = [];
@@ -147,11 +148,20 @@ function textIcon(text) {
   return clipIcon('text', 'M3 6h18M3 12h13M3 18h10');
 }
 
-// Load and render Clipboard History
-async function loadHistory() {
+// Each popup catches up independently when shown. An unchanged revision
+// keeps its existing rows, scroll position and decoded thumbnails.
+async function loadHistory(resetFilter = false) {
+  if (currentTab !== 'clipboard') return;
   try {
-    clipItems = await invoke('get_history');
-    applyFilter();
+    const snapshot = await invoke('get_history', { revision: historyRevision });
+    if (currentTab !== 'clipboard') return;
+    if (snapshot && (historyRevision === null || snapshot.revision > historyRevision)) {
+      historyRevision = snapshot.revision;
+      clipItems = snapshot.items;
+      applyFilter();
+    } else if (resetFilter) {
+      applyFilter();
+    }
   } catch (error) {
     console.error("Error loading history:", error);
   }
@@ -588,7 +598,7 @@ function switchTab(tabId) {
     searchInput.placeholder = 'Search clipboard...';
     searchInput.setAttribute('aria-label', 'Search clipboard');
     searchInput.focus();
-    loadHistory();
+    loadHistory(true);
   } else if (tabId === 'emojis') {
     searchInput.placeholder = 'Search emojis...';
     searchInput.setAttribute('aria-label', 'Search emojis');
@@ -618,7 +628,7 @@ function handleKeyboard(e) {
   
   // Close on Escape
   if (e.key === 'Escape') {
-    getCurrentWindow().hide();
+    invoke('hide_popup');
     return;
   }
   
@@ -705,22 +715,22 @@ window.addEventListener('DOMContentLoaded', async () => {
   // Global keyboard shortcuts
   window.addEventListener('keydown', handleKeyboard);
   
-  // Listen for backend updates
-  listen('history-updated', () => {
+  const popup = getCurrentWindow();
+  await popup.listen('history-updated', () => {
     loadHistory();
   });
 
   listen('shortcut-registered', loadDesktopStatus);
   loadDesktopStatus();
 
-  // History changes are already delivered to every popup, including hidden ones.
-  getCurrentWindow().listen('window-shown', () => {
+  await popup.listen('window-shown', async () => {
     if (currentTab === 'settings') {
       loadAutostart();
       return;
     }
     searchInput.focus();
     searchInput.select();
+    await loadHistory();
     loadPreviews();
   });
   
@@ -732,6 +742,6 @@ window.addEventListener('DOMContentLoaded', async () => {
     console.error("Error checking clipboard storage:", error);
   }
 
-  // Initial load
-  loadHistory();
+  // A new popup can be shown before its event listeners are registered.
+  if (await popup.isVisible()) loadHistory();
 });
