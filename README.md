@@ -45,3 +45,17 @@ Install the native build prerequisites for Tauri and SQLCipher, then run `npm ci
 For a feature branch, run `npm ci` and `npm run dev` in its checkout. After exiting, run `npm start` from your main checkout to resume the previous release. Checkouts share clipboard history and settings. Stop targets r-clipboard processes for your user on Linux and macOS or your session on Windows, including copies started from other checkouts or an installer.
 
 Use `npm run update` from a clean checkout. It updates the local executable only. Packaged installations are updated separately through their installers.
+
+## Testing and releasing installers
+
+Pull requests targeting `main` run JavaScript syntax checks and Rust tests on Linux. Ordinary branch pushes without a PR trigger no builds.
+
+To try installers before a release, open **Actions → Build desktop installers → Run workflow**, select a branch and check any combination of Linux, Windows and macOS. Leave all boxes unchecked to run only the Linux checks. Download the packages from **Artifacts** on the run page within three days.
+
+For example, to build only Windows and Linux from a pushed branch, run
+
+```bash
+gh workflow run build-windows.yml --ref my-branch -f windows=true -f linux=true
+```
+
+Pushing a `v*` tag runs tests and builds installers on all three platforms. The release job publishes the installers only after all three builds succeed. Manual runs never publish a release.

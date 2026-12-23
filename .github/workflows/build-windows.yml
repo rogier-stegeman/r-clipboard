@@ -2,6 +2,19 @@ name: Build desktop installers
 
 on:
   workflow_dispatch:
+    inputs:
+      linux:
+        description: Build Linux DEB and AppImage
+        type: boolean
+        default: false
+      windows:
+        description: Build Windows EXE and MSI
+        type: boolean
+        default: false
+      macos:
+        description: Build universal macOS DMG
+        type: boolean
+        default: false
   push:
     tags:
       - "v*"
@@ -10,28 +23,62 @@ on:
       - main
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
+env:
+  # Zero keeps the repository default for release builds.
+  ARTIFACT_RETENTION_DAYS: ${{ github.event_name == 'workflow_dispatch' && 3 || 0 }}
+
 jobs:
+  test-linux:
+    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && !inputs.linux && !inputs.windows && !inputs.macos)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check JavaScript syntax
+        run: |
+          node --check src/main.js
+          node --check scripts/app.js
+
+      - &linux-dependencies
+        name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
+            libdbus-1-dev libssl-dev librsvg2-dev patchelf libfuse2 xdotool
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - &rust-cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Run Rust tests
+        env:
+          CARGO_PROFILE_TEST_DEBUG: "0"
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+
   build-windows:
+    if: github.event_name == 'push' || inputs.windows
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v7
+      - &setup-node
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
 
       - uses: dtolnay/rust-toolchain@stable
 
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
+      - *rust-cache
 
       - name: Ensure Strawberry Perl is installed
         shell: pwsh
@@ -53,59 +100,52 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: r-clipboard-windows
+          retention-days: ${{ env.ARTIFACT_RETENTION_DAYS }}
           if-no-files-found: error
           path: |
             src-tauri/target/release/bundle/msi/*.msi
             src-tauri/target/release/bundle/nsis/*-setup.exe
 
-  build-unix:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-22.04
-            platform: linux
-          - os: macos-latest
-            platform: macos
-    runs-on: ${{ matrix.os }}
+  build-linux:
+    if: github.event_name == 'push' || inputs.linux
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v7
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-
+      - *setup-node
+      - *linux-dependencies
       - uses: dtolnay/rust-toolchain@stable
-
-      - name: Install Linux build dependencies
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
-            libdbus-1-dev libssl-dev librsvg2-dev patchelf libfuse2 xdotool
-
-      - name: Install both macOS targets
-        if: runner.os == 'macOS'
-        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
-
+      - *rust-cache
       - run: npm ci
-      - run: cargo test --release --locked --manifest-path src-tauri/Cargo.toml
+      - &test-release
+        run: cargo test --release --locked --manifest-path src-tauri/Cargo.toml
 
       - name: Build Linux packages
-        if: runner.os == 'Linux'
         run: |
           npm run tauri build -- --ci --bundles deb appimage
           mkdir installers
           cp src-tauri/target/release/bundle/deb/*.deb installers/
           cp src-tauri/target/release/bundle/appimage/*.AppImage installers/
 
+      - uses: actions/upload-artifact@v7
+        with:
+          name: r-clipboard-linux
+          retention-days: ${{ env.ARTIFACT_RETENTION_DAYS }}
+          if-no-files-found: error
+          path: installers/*
+
+  build-macos:
+    if: github.event_name == 'push' || inputs.macos
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - *setup-node
+      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - *rust-cache
+      - run: npm ci
+      - *test-release
+
       - name: Build universal macOS disk image
-        if: runner.os == 'macOS'
         run: |
           npm run tauri build -- --ci --target universal-apple-darwin --bundles dmg
           mkdir installers
@@ -114,12 +154,13 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: r-clipboard-${{ matrix.platform }}
+          name: r-clipboard-macos
+          retention-days: ${{ env.ARTIFACT_RETENTION_DAYS }}
           if-no-files-found: error
           path: installers/*
 
   release:
-    needs: [build-windows, build-unix]
+    needs: [build-windows, build-linux, build-macos]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
