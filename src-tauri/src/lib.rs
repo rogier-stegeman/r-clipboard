@@ -168,12 +168,28 @@ fn select_emoji(text: String, app: tauri::AppHandle) -> Result<(), String> {
     desktop::paste_selection(&app)
 }
 
+fn thumbnail(png: Vec<u8>) -> Result<Vec<u8>, String> {
+    // The expanded preview is 80 CSS pixels at up to 2x resolution.
+    const SIZE: u32 = 160;
+    let (width, height, bytes) = read_png_to_rgba(&png).ok_or("Invalid clipboard image")?;
+    if width <= SIZE && height <= SIZE {
+        return Ok(png);
+    }
+    let image = image::RgbaImage::from_raw(width, height, bytes).ok_or("Invalid RGBA data")?;
+    let preview = image::DynamicImage::ImageRgba8(image).thumbnail(SIZE, SIZE);
+    encode_png(preview.width(), preview.height(), preview.as_bytes())
+}
+
 #[tauri::command]
-fn get_image_base64(id: i64, app: tauri::AppHandle) -> Result<String, String> {
-    use base64::Engine;
-    let bytes = history(&app)?.image(id).map_err(|e| e.to_string())?;
-    let b64 = base64::prelude::BASE64_STANDARD.encode(bytes);
-    Ok(format!("data:image/png;base64,{}", b64))
+async fn get_image_thumbnail(id: i64, app: tauri::AppHandle) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use base64::Engine;
+        let png = history(&app)?.image(id).map_err(|e| e.to_string())?;
+        let b64 = base64::prelude::BASE64_STANDARD.encode(thumbnail(png)?);
+        Ok(format!("data:image/png;base64,{b64}"))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[cfg(target_os = "linux")]
@@ -227,11 +243,10 @@ pub fn run() {
                 .build(),
         )
         .on_window_event(|window, event| {
-            if window.label() == "main"
-                && matches!(event, tauri::WindowEvent::Focused(false))
-                && !desktop::recently_shown()
-            {
-                let _ = window.hide();
+            if window.label() == "main" || window.label().starts_with("popup-") {
+                if let tauri::WindowEvent::Focused(focused) = event {
+                    desktop::focus_changed(window, *focused);
+                }
             }
         })
         .setup(|app| {
@@ -248,6 +263,9 @@ pub fn run() {
             let entry = keyring::Entry::new(&app.config().identifier, "history-key").ok();
             let store = History::open(dir.as_deref(), entry.as_ref())?;
             app.manage(Mutex::new(store));
+
+            #[cfg(windows)]
+            desktop::setup_popups(&app_handle);
 
             if let Err(err) = desktop::register_shortcut(&app_handle) {
                 eprintln!("Desktop shortcut unavailable: {err}");
@@ -269,7 +287,7 @@ pub fn run() {
             clear_all,
             select_item,
             select_emoji,
-            get_image_base64,
+            get_image_thumbnail,
             desktop::desktop_status,
             desktop::get_autostart_status,
             desktop::toggle_autostart
@@ -290,4 +308,22 @@ pub fn run() {
 
     #[cfg(target_os = "linux")]
     let _ = std::fs::remove_file(socket_path());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn image_preview_preserves_aspect_ratio_and_transparency_without_upscaling() {
+        let rgba = [10, 20, 30, 128];
+        let original = encode_png(640, 360, &rgba.repeat(640 * 360)).unwrap();
+        let preview = thumbnail(original).unwrap();
+        let (width, height, pixels) = read_png_to_rgba(&preview).unwrap();
+        assert_eq!((width, height), (160, 90));
+        assert_eq!(&pixels[..4], &rgba);
+
+        let small = encode_png(1, 1, &rgba).unwrap();
+        assert_eq!(thumbnail(small.clone()).unwrap(), small);
+    }
 }

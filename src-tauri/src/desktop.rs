@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -8,14 +9,40 @@ use tauri::{
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_global_shortcut::{Builder, ShortcutState};
 
-static LAST_SHOWN: Mutex<Option<Instant>> = Mutex::new(None);
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+pub use windows::{setup_popups, toggle_window};
 
-pub fn recently_shown() -> bool {
-    LAST_SHOWN
+static LAST_SHOWN: Mutex<Option<Instant>> = Mutex::new(None);
+static FOCUS_CHANGE: AtomicUsize = AtomicUsize::new(0);
+
+pub fn focus_changed(window: &tauri::Window, focused: bool) {
+    let change = FOCUS_CHANGE.fetch_add(1, Ordering::Relaxed) + 1;
+    if focused {
+        return;
+    }
+    let grace = LAST_SHOWN
         .lock()
         .ok()
         .and_then(|guard| *guard)
-        .is_some_and(|t| t.elapsed() < Duration::from_millis(400))
+        .and_then(|t| Duration::from_millis(400).checked_sub(t.elapsed()));
+    let Some(remaining) = grace else {
+        let _ = window.hide();
+        return;
+    };
+
+    // Focus can bounce while a popup opens. Dismiss a genuine early blur
+    // only if focus didn't return and no other popup opened in the meantime.
+    let popup = window.clone();
+    thread::spawn(move || {
+        thread::sleep(remaining);
+        let _ = popup.app_handle().clone().run_on_main_thread(move || {
+            if FOCUS_CHANGE.load(Ordering::Relaxed) == change {
+                let _ = popup.hide();
+            }
+        });
+    });
 }
 
 #[tauri::command]
@@ -136,19 +163,28 @@ fn popup_position(
     PhysicalPosition::new(x.clamp(left, right), y.clamp(top, bottom))
 }
 
-fn position_window(window: &WebviewWindow) -> tauri::Result<()> {
-    let cursor = window.cursor_position()?;
-    let Some(monitor) = window.monitor_from_point(cursor.x, cursor.y)? else {
-        return Ok(());
-    };
-    let area = monitor.work_area();
-    let config = window
-        .config()
+fn cursor_monitor(app: &AppHandle) -> Option<(PhysicalPosition<f64>, tauri::Monitor)> {
+    let cursor = app.cursor_position().ok()?;
+    let monitor = app.monitor_from_point(cursor.x, cursor.y).ok()??;
+    Some((cursor, monitor))
+}
+
+fn popup_config(app: &AppHandle) -> tauri::Result<&tauri::utils::config::WindowConfig> {
+    app.config()
         .app
         .windows
         .iter()
-        .find(|config| config.label == window.label())
-        .ok_or(tauri::Error::WindowNotFound)?;
+        .find(|config| config.label == "main")
+        .ok_or(tauri::Error::WindowNotFound)
+}
+
+fn position_window(
+    window: &WebviewWindow,
+    cursor: PhysicalPosition<f64>,
+    monitor: &tauri::Monitor,
+) -> tauri::Result<()> {
+    let area = monitor.work_area();
+    let config = popup_config(window.app_handle())?;
     let target = popup_size(
         LogicalSize::new(config.width, config.height),
         monitor.scale_factor(),
@@ -178,6 +214,7 @@ fn position_window(window: &WebviewWindow) -> tauri::Result<()> {
     Ok(())
 }
 
+#[cfg(not(windows))]
 pub fn toggle_window(app: &AppHandle) {
     let Some(window) = app.get_webview_window("main") else {
         return;
@@ -186,20 +223,32 @@ pub fn toggle_window(app: &AppHandle) {
         let _ = window.hide();
         return;
     }
+    show_window(&window, cursor_monitor(app));
+}
+
+fn show_window(
+    window: &WebviewWindow,
+    destination: Option<(PhysicalPosition<f64>, tauri::Monitor)>,
+) {
+    if let Some((cursor, monitor)) = destination {
+        let _ = position_window(window, cursor, &monitor);
+    }
+    FOCUS_CHANGE.fetch_add(1, Ordering::Relaxed);
     if let Ok(mut guard) = LAST_SHOWN.lock() {
         *guard = Some(Instant::now());
     }
-    let _ = position_window(&window);
     #[cfg(target_os = "macos")]
-    let _ = app.show();
+    let _ = window.app_handle().show();
     let _ = window.show();
     let _ = window.set_focus();
-    let _ = app.emit("window-shown", ());
+    let _ = window.emit_to(window.label(), "window-shown", ());
 }
 
 pub fn paste_selection(app: &AppHandle) -> Result<(), String> {
-    if let Some(window) = app.get_webview_window("main") {
-        window.hide().map_err(|e| e.to_string())?;
+    for window in app.webview_windows().values() {
+        if window.is_visible().map_err(|e| e.to_string())? {
+            window.hide().map_err(|e| e.to_string())?;
+        }
     }
     // Hiding only the window on macOS leaves our app as the keyboard target.
     #[cfg(target_os = "macos")]
@@ -212,10 +261,12 @@ pub fn paste_selection(app: &AppHandle) -> Result<(), String> {
     let handle = app.clone();
     thread::spawn(move || {
         thread::sleep(Duration::from_millis(100));
-        if let Some(window) = handle.get_webview_window("main") {
-            if window.is_visible().unwrap_or(true) {
-                return;
-            }
+        let windows = handle.webview_windows();
+        if !windows.is_empty()
+            && !windows
+                .values()
+                .any(|window| window.is_visible().unwrap_or(true))
+        {
             #[cfg(target_os = "linux")]
             if !std::process::Command::new("xdotool")
                 .args(["key", "--clearmodifiers", "ctrl+v"])
