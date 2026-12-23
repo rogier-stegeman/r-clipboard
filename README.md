@@ -15,3 +15,28 @@ SQLCipher encrypts the database with a random 256-bit key. The Rust backend stor
 If the keyring or encrypted database is unavailable at startup, the app displays a warning and keeps new history in memory until exit. Unlock the keyring and restart the app to retry. Pins are temporary in this mode too.
 
 The build bundles SQLCipher and OpenSSL. Building OpenSSL requires Perl, a C compiler and a make tool. On Linux, install the D-Bus development headers and run a Secret Service provider for persistent history.
+
+## Keyboard shortcut
+
+Open Settings (Ctrl+4), type a shortcut such as `Super+V` or `Ctrl+Shift+V` and select Save. Use Ctrl, Alt or Super (Cmd on macOS) with a letter or digit. Shift is optional.
+
+Linux defaults to Super+V. Windows and macOS retain Ctrl+Shift+V and Cmd+Shift+V respectively. If the desktop already uses the combination, free it in system settings or choose another.
+
+On GNOME, an existing custom shortcut running this executable with `--toggle` is reused. Saving changes updates that launcher, so it still works when the app is closed. Otherwise the app must be running. Wayland without a GNOME launcher uses the desktop shortcut portal, where the desktop controls the final binding.
+
+## Running from source
+
+Install the native build prerequisites for Tauri and SQLCipher, then run `npm ci` in the repository root. On Windows use a Visual Studio developer shell with native Perl available.
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Stop the running app and launch Tauri development mode. Press Ctrl+C to exit. |
+| `npm test` | Run the Rust tests. |
+| `npm run build` | Compile the release executable in `src-tauri/target/release`. Windows stops the app first to unlock the executable. |
+| `npm start` / `npm stop` / `npm restart` | Manage the local release in the background. |
+| `npm run deploy` | Build and restart from the current checkout, including local changes. |
+| `npm run update` | Fast-forward the current branch from its upstream, run `npm ci`, then deploy. |
+
+For a feature branch, run `npm ci` and `npm run dev` in its checkout. After exiting, run `npm start` from your main checkout to resume the previous release. Checkouts share clipboard history and settings. Stop targets r-clipboard processes for your user on Linux and macOS or your session on Windows, including copies started from other checkouts or an installer.
+
+Use `npm run update` from a clean checkout. It updates the local executable only. Packaged installations are updated separately through their installers.

@@ -3230,6 +3230,7 @@ dependencies = [
  "futures-util",
  "gdkx11",
  "getrandom 0.3.4",
+ "gio",
  "gtk",
  "image",
  "keyring",

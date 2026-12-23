@@ -120,6 +120,14 @@
                 <button type="button" data-padding="max">Spacious</button>
               </div>
             </div>
+            <form class="setting-item setting-info" id="shortcut-form">
+              <label class="setting-label" for="shortcut-input">Toggle clipboard history</label>
+              <div class="shortcut-controls">
+                <input id="shortcut-input" placeholder="Super+V" autocomplete="off" maxlength="40" aria-describedby="shortcut-help" required />
+                <button type="submit">Save</button>
+              </div>
+              <span class="setting-description" id="shortcut-help" role="status"></span>
+            </form>
             <div class="about-section">
               <p class="app-version">r-clipboard v0.2.0</p>
               <p class="app-description">Encrypted clipboard history for Linux, Windows and macOS.</p>
