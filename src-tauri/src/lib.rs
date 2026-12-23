@@ -271,6 +271,7 @@ pub fn run() {
             select_emoji,
             get_image_base64,
             desktop::desktop_status,
+            desktop::set_shortcut,
             desktop::get_autostart_status,
             desktop::toggle_autostart
         ])

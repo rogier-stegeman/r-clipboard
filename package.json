@@ -4,7 +4,16 @@
   "version": "0.2.0",
   "type": "module",
   "scripts": {
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "dev": "npm stop && tauri dev",
+    "prebuild": "node scripts/app.js prebuild",
+    "build": "cargo build --release --locked --manifest-path src-tauri/Cargo.toml",
+    "test": "cargo test --locked --manifest-path src-tauri/Cargo.toml",
+    "start": "node scripts/app.js start",
+    "stop": "node scripts/app.js stop",
+    "restart": "npm stop && npm start",
+    "deploy": "npm run build && npm restart",
+    "update": "git pull --ff-only && npm ci && npm run deploy"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2"
