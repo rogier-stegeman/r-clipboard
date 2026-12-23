@@ -326,6 +326,11 @@ body {
   height: 28px;
   border-radius: 4px;
   object-fit: contain;
+  visibility: hidden;
+}
+
+.clip-image-preview.loaded {
+  visibility: visible;
 }
 
 /* Let keyboard users inspect longer clips without expanding every row. */

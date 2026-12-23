@@ -1,10 +1,9 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capability for the main window",
-  "windows": ["main"],
+  "description": "Capabilities for clipboard popup windows",
+  "windows": ["main", "popup-*"],
   "permissions": [
-    "core:default",
-    "core:window:allow-hide"
+    "core:default"
   ]
 }

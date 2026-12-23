@@ -3,7 +3,7 @@ mod history;
 #[cfg(target_os = "linux")]
 mod popup;
 
-use history::{ClipItem, History};
+use history::{History, HistorySnapshot};
 #[cfg(target_os = "linux")]
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
@@ -99,9 +99,17 @@ fn monitor_clipboard(app_handle: tauri::AppHandle) {
             continue;
         };
         if saved.is_ok() {
-            let _ = app_handle.emit("history-updated", ());
+            notify_history_changed(&app_handle);
         } else {
             eprintln!("Could not save clipboard item");
+        }
+    }
+}
+
+fn notify_history_changed(app: &tauri::AppHandle) {
+    for window in app.webview_windows().values() {
+        if window.is_visible().unwrap_or(false) {
+            let _ = window.emit_to(window.label(), "history-updated", ());
         }
     }
 }
@@ -109,8 +117,17 @@ fn monitor_clipboard(app_handle: tauri::AppHandle) {
 // Commands
 
 #[tauri::command]
-fn get_history(app: tauri::AppHandle) -> Result<Vec<ClipItem>, String> {
-    history(&app)?.items().map_err(|e| e.to_string())
+fn get_history(
+    window: tauri::WebviewWindow,
+    revision: Option<u64>,
+) -> Result<Option<HistorySnapshot>, String> {
+    // The popup may have closed while its refresh was queued.
+    if !window.is_visible().map_err(|e| e.to_string())? {
+        return Ok(None);
+    }
+    history(window.app_handle())?
+        .items_since(revision)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -121,21 +138,21 @@ fn is_history_persistent(app: tauri::AppHandle) -> Result<bool, String> {
 #[tauri::command]
 fn delete_item(id: i64, app: tauri::AppHandle) -> Result<(), String> {
     history(&app)?.delete(id).map_err(|e| e.to_string())?;
-    let _ = app.emit("history-updated", ());
+    notify_history_changed(&app);
     Ok(())
 }
 
 #[tauri::command]
 fn toggle_pin(id: i64, app: tauri::AppHandle) -> Result<(), String> {
     history(&app)?.toggle_pin(id).map_err(|e| e.to_string())?;
-    let _ = app.emit("history-updated", ());
+    notify_history_changed(&app);
     Ok(())
 }
 
 #[tauri::command]
 fn clear_all(app: tauri::AppHandle) -> Result<(), String> {
     history(&app)?.clear_unpinned().map_err(|e| e.to_string())?;
-    let _ = app.emit("history-updated", ());
+    notify_history_changed(&app);
     Ok(())
 }
 
@@ -168,12 +185,28 @@ fn select_emoji(text: String, app: tauri::AppHandle) -> Result<(), String> {
     desktop::paste_selection(&app)
 }
 
+fn thumbnail(png: Vec<u8>) -> Result<Vec<u8>, String> {
+    // The expanded preview is 80 CSS pixels at up to 2x resolution.
+    const SIZE: u32 = 160;
+    let (width, height, bytes) = read_png_to_rgba(&png).ok_or("Invalid clipboard image")?;
+    if width <= SIZE && height <= SIZE {
+        return Ok(png);
+    }
+    let image = image::RgbaImage::from_raw(width, height, bytes).ok_or("Invalid RGBA data")?;
+    let preview = image::DynamicImage::ImageRgba8(image).thumbnail(SIZE, SIZE);
+    encode_png(preview.width(), preview.height(), preview.as_bytes())
+}
+
 #[tauri::command]
-fn get_image_base64(id: i64, app: tauri::AppHandle) -> Result<String, String> {
-    use base64::Engine;
-    let bytes = history(&app)?.image(id).map_err(|e| e.to_string())?;
-    let b64 = base64::prelude::BASE64_STANDARD.encode(bytes);
-    Ok(format!("data:image/png;base64,{}", b64))
+async fn get_image_thumbnail(id: i64, app: tauri::AppHandle) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use base64::Engine;
+        let png = history(&app)?.image(id).map_err(|e| e.to_string())?;
+        let b64 = base64::prelude::BASE64_STANDARD.encode(thumbnail(png)?);
+        Ok(format!("data:image/png;base64,{b64}"))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[cfg(target_os = "linux")]
@@ -227,11 +260,12 @@ pub fn run() {
                 .build(),
         )
         .on_window_event(|window, event| {
-            if window.label() == "main"
-                && matches!(event, tauri::WindowEvent::Focused(false))
-                && !desktop::recently_shown()
-            {
-                let _ = window.hide();
+            if window.label() == "main" || window.label().starts_with("popup-") {
+                if let tauri::WindowEvent::Focused(focused) = event {
+                    if let Some(popup) = window.get_webview_window(window.label()) {
+                        desktop::focus_changed(popup, *focused);
+                    }
+                }
             }
         })
         .setup(|app| {
@@ -248,6 +282,9 @@ pub fn run() {
             let entry = keyring::Entry::new(&app.config().identifier, "history-key").ok();
             let store = History::open(dir.as_deref(), entry.as_ref())?;
             app.manage(Mutex::new(store));
+
+            #[cfg(windows)]
+            desktop::setup_popups(&app_handle);
 
             if let Err(err) = desktop::register_shortcut(&app_handle) {
                 eprintln!("Desktop shortcut unavailable: {err}");
@@ -269,7 +306,8 @@ pub fn run() {
             clear_all,
             select_item,
             select_emoji,
-            get_image_base64,
+            get_image_thumbnail,
+            desktop::hide_popup,
             desktop::desktop_status,
             desktop::set_shortcut,
             desktop::get_autostart_status,
@@ -291,4 +329,22 @@ pub fn run() {
 
     #[cfg(target_os = "linux")]
     let _ = std::fs::remove_file(socket_path());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn image_preview_preserves_aspect_ratio_and_transparency_without_upscaling() {
+        let rgba = [10, 20, 30, 128];
+        let original = encode_png(640, 360, &rgba.repeat(640 * 360)).unwrap();
+        let preview = thumbnail(original).unwrap();
+        let (width, height, pixels) = read_png_to_rgba(&preview).unwrap();
+        assert_eq!((width, height), (160, 90));
+        assert_eq!(&pixels[..4], &rgba);
+
+        let small = encode_png(1, 1, &rgba).unwrap();
+        assert_eq!(thumbnail(small.clone()).unwrap(), small);
+    }
 }
