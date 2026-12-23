@@ -181,8 +181,52 @@ function applyFilter() {
   }
 }
 
+// Only decode one full-size PNG at a time. Leaving the overscan area
+// cancels queued requests and releases loaded thumbnails.
+let previewObserver;
+const pendingPreviews = new Set();
+let loadingPreview = false;
+
+async function loadPreviews() {
+  if (loadingPreview) return;
+  loadingPreview = true;
+  try {
+    for (const img of pendingPreviews) {
+      if (!document.hasFocus()) break;
+      try {
+        const src = await invoke('get_image_thumbnail', { id: Number(img.dataset.imgId) });
+        if (!pendingPreviews.has(img)) continue;
+        img.src = src;
+        await img.decode();
+        if (pendingPreviews.has(img)) img.classList.add('loaded');
+      } catch (error) {
+        if (pendingPreviews.has(img)) console.error('Failed to load image preview:', error);
+      }
+      pendingPreviews.delete(img);
+    }
+  } finally {
+    loadingPreview = false;
+  }
+}
+
+function observePreviews(entries) {
+  for (const { target, isIntersecting } of entries) {
+    if (isIntersecting) {
+      pendingPreviews.add(target);
+    } else {
+      pendingPreviews.delete(target);
+      target.classList.remove('loaded');
+      target.removeAttribute('src');
+    }
+  }
+  loadPreviews();
+}
+
 // Render Clipboard items
 function renderClipboardList() {
+  previewObserver.disconnect();
+  previewObserver.takeRecords();
+  pendingPreviews.clear();
   clipList.innerHTML = '';
   document.getElementById('history-count').textContent = filteredItems.length;
   
@@ -215,7 +259,7 @@ function renderClipboardList() {
     const date = new Date(item.timestamp);
     const isImage = item.type === 'image';
     const preview = isImage
-      ? `<img class="clip-image-preview" data-img-id="${item.id}" alt="Image preview" />`
+      ? `<img class="clip-image-preview" data-img-id="${item.id}" alt="" />`
       : textIcon(item.content);
     const content = isImage
       ? `Image <span class="clip-size">${item.width} × ${item.height}</span>`
@@ -261,18 +305,7 @@ function renderClipboardList() {
     });
     
     clipList.appendChild(card);
-  });
-  
-  // Load images asynchronously
-  document.querySelectorAll('img[data-img-id]').forEach(async (img) => {
-    const id = Number(img.dataset.imgId);
-    try {
-      const b64 = await invoke('get_image_base64', { id });
-      img.src = b64;
-    } catch (e) {
-      console.error("Failed to load image preview:", e);
-      img.alt = "Failed to load image";
-    }
+    if (isImage) previewObserver.observe(card.querySelector('.clip-image-preview'));
   });
 }
 
@@ -511,6 +544,12 @@ function setupItemPadding() {
   }
 
   slider.addEventListener('input', updatePadding);
+  window.addEventListener('storage', (event) => {
+    if (event.key === 'item-padding') {
+      slider.value = event.newValue ?? slider.defaultValue;
+      applyPadding();
+    }
+  });
   document.querySelectorAll('.padding-presets button').forEach(button => {
     button.addEventListener('click', () => {
       slider.value = slider[button.dataset.padding];
@@ -630,6 +669,11 @@ function handleKeyboard(e) {
 window.addEventListener('DOMContentLoaded', async () => {
   searchInput = document.getElementById('search-input');
   clipList = document.getElementById('clip-list');
+  previewObserver = new IntersectionObserver(observePreviews, {
+    root: clipList,
+    rootMargin: '150px 0px'
+  });
+  window.addEventListener('focus', loadPreviews);
   emptyState = document.getElementById('empty-state');
   clearAllBtn = document.getElementById('clear-all-btn');
   autostartCheckbox = document.getElementById('autostart-checkbox');
@@ -669,11 +713,15 @@ window.addEventListener('DOMContentLoaded', async () => {
   listen('shortcut-registered', loadDesktopStatus);
   loadDesktopStatus();
 
-  // This is the reliable hook to focus the search input on every popup
-  listen('window-shown', () => {
-    loadHistory();
+  // History changes are already delivered to every popup, including hidden ones.
+  getCurrentWindow().listen('window-shown', () => {
+    if (currentTab === 'settings') {
+      loadAutostart();
+      return;
+    }
     searchInput.focus();
     searchInput.select();
+    loadPreviews();
   });
   
   // The storage mode is fixed for the lifetime of the app.

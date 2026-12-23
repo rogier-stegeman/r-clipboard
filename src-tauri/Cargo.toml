@@ -26,6 +26,7 @@ serde = { version = "1", features = ["derive"] }
 arboard = { version = "3.6", features = ["wayland-data-control"] }
 base64 = "0.22"
 png = "0.17"
+image = { version = "0.25", default-features = false }
 getrandom = "0.3"
 keyring = { version = "3.6", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
 rusqlite = { version = "0.40", default-features = false, features = ["bundled-sqlcipher-vendored-openssl"] }
