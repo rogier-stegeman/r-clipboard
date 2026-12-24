@@ -1,6 +1,6 @@
 # r-clipboard
 
-Download an installer from [GitHub Releases](https://github.com/rogier-stegeman/r-clipboard/releases). You need access to this private repository. You can install the app without Git, Rust or Node.js. Older releases may only have Windows installers.
+Download an installer from [GitHub Releases](https://github.com/rogier-stegeman/r-clipboard/releases). You can install the app without Git, Rust or Node.js. Older releases may only have Windows installers.
 
 | Platform | Download | Installation |
 | --- | --- | --- |
@@ -15,7 +15,7 @@ The macOS build has no Apple Developer ID signature or notarization. Gatekeeper 
 
 When you open the popup, r-clipboard checks GitHub Releases for a newer stable version at most once every 24 hours. Dismiss the notice to skip that version. Open **Settings** (Ctrl+4) to turn off daily checks, select **Check now** or open **Releases** in your browser. You choose when to download and install an update.
 
-While the repository is private, update checks need the GitHub CLI (`gh`) on the app’s PATH. Run `gh auth login` with an account that can read the repository. You can also use **Releases** with a signed-in browser without installing the CLI. Update checks never send clipboard contents.
+Update checks use GitHub’s public API without signing in. They never send clipboard contents.
 
 ## Clipboard storage
 

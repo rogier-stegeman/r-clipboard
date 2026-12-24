@@ -1,14 +1,10 @@
 use semver::Version;
 use serde::Deserialize;
-use std::{process::Stdio, time::Duration};
-use tokio::{process::Command, time::timeout};
+use std::time::Duration;
 
-const ENDPOINT: &str = "repos/rogier-stegeman/r-clipboard/releases/latest";
+const ENDPOINT: &str = "https://api.github.com/repos/rogier-stegeman/r-clipboard/releases/latest";
 const RELEASES: &str = "https://github.com/rogier-stegeman/r-clipboard/releases";
-const TIMEOUT: Duration = Duration::from_secs(8);
 const UNAVAILABLE: &str = "Could not reach GitHub. Try again later.";
-const PRIVATE: &str =
-    "Private releases require GitHub CLI access. Sign in with gh auth login or open Releases.";
 const INVALID: &str = "Could not read the latest release version.";
 
 #[derive(Deserialize)]
@@ -32,41 +28,19 @@ impl Release {
     }
 }
 
-// GitHub returns 404 for private repos. Let gh handle authentication without
-// exposing tokens to the app or requiring a checkout on the user's machine.
-async fn private_release() -> Result<Release, &'static str> {
-    let mut gh = Command::new("gh");
-    #[cfg(windows)]
-    gh.creation_flags(0x08000000); // CREATE_NO_WINDOW
-    gh.args(["api", "--hostname", "github.com", ENDPOINT])
-        .env("GH_PROMPT_DISABLED", "1")
-        .env("GH_NO_UPDATE_NOTIFIER", "1")
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .kill_on_drop(true);
-    let output = timeout(TIMEOUT, gh.output())
-        .await
-        .map_err(|_| UNAVAILABLE)?
-        .map_err(|_| PRIVATE)?;
-    if !output.status.success() {
-        return Err(PRIVATE);
-    }
-    serde_json::from_slice(&output.stdout).map_err(|_| INVALID)
-}
-
 async fn latest_release() -> Result<Release, &'static str> {
     let response = reqwest::Client::builder()
         .user_agent("r-clipboard")
-        .timeout(TIMEOUT)
+        .timeout(Duration::from_secs(8))
         .build()
         .map_err(|_| UNAVAILABLE)?
-        .get(format!("https://api.github.com/{ENDPOINT}"))
+        .get(ENDPOINT)
         .send()
         .await
         .map_err(|_| UNAVAILABLE)?;
     match response.status().as_u16() {
         200 => response.json().await.map_err(|_| INVALID),
-        404 => private_release().await,
+        404 => Err("No public release found on GitHub."),
         403 | 429 => Err("GitHub limited update checks. Try again later."),
         _ => Err(UNAVAILABLE),
     }
