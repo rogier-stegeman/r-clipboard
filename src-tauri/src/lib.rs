@@ -2,6 +2,7 @@ mod desktop;
 mod history;
 #[cfg(target_os = "linux")]
 mod popup;
+mod updates;
 
 use history::{History, HistorySnapshot};
 #[cfg(target_os = "linux")]
@@ -307,6 +308,8 @@ pub fn run() {
             select_item,
             select_emoji,
             get_image_thumbnail,
+            updates::check_for_updates,
+            updates::open_releases,
             desktop::hide_popup,
             desktop::desktop_status,
             desktop::set_shortcut,

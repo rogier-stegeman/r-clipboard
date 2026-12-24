@@ -128,8 +128,22 @@
               </div>
               <span class="setting-description" id="shortcut-help" role="status"></span>
             </form>
+            <section class="setting-item setting-info update-settings" aria-label="Updates">
+              <div class="update-row">
+                <label class="setting-label" for="auto-updates">Check for updates daily</label>
+                <label class="switch">
+                  <input type="checkbox" id="auto-updates" checked />
+                  <span class="slider"></span>
+                </label>
+              </div>
+              <div class="update-row">
+                <span class="app-version" id="installed-version">r-clipboard</span>
+                <button class="update-action" id="check-updates">Check now</button>
+                <button class="update-action" data-open-releases>Releases ↗</button>
+              </div>
+              <p class="setting-description" id="update-status" role="status"></p>
+            </section>
             <div class="about-section">
-              <p class="app-version">r-clipboard v0.3.0</p>
               <p class="app-description">Encrypted clipboard history for Linux, Windows and macOS.</p>
               <div class="keyboard-guide">
                 <h4>Keyboard Guide</h4>
@@ -148,6 +162,11 @@
         </div>
       </div>
 
+      <div id="update-notice" class="update-row hidden" role="status">
+        <span id="update-message"></span>
+        <button class="update-action" data-open-releases>View release ↗</button>
+        <button class="action-btn" id="dismiss-update" aria-label="Dismiss this version" title="Dismiss this version">×</button>
+      </div>
       <footer class="app-footer">
         <div class="footer-shortcuts">
           <span><kbd>↑</kbd><kbd>↓</kbd> Select</span>
