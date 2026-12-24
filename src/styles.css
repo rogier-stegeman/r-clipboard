@@ -692,6 +692,56 @@ input:checked + .slider:before {
   color: var(--text-secondary);
 }
 
+.update-settings {
+  align-items: stretch;
+  gap: 6px;
+}
+
+.update-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.update-row > :first-child {
+  margin-right: auto;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.update-action {
+  flex-shrink: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  font: 500 12px/22px var(--font-primary);
+  color: #80baff;
+}
+
+.update-action:hover {
+  text-decoration: underline;
+}
+
+.update-action:disabled {
+  color: var(--text-muted);
+  cursor: wait;
+}
+
+#update-status:empty {
+  display: none;
+}
+
+#update-notice {
+  padding: 5px 10px 5px 14px;
+  font-size: 12px;
+  background: rgba(82, 161, 255, 0.12);
+}
+
+#dismiss-update {
+  font-size: 18px;
+}
+
 .keyboard-guide {
   margin-top: 4px;
   background: rgba(0, 0, 0, 0.2);

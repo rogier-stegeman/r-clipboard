@@ -43,6 +43,7 @@ jobs:
       - name: Check JavaScript syntax
         run: |
           node --check src/main.js
+          node --check src/updates.js
           node --check scripts/app.js
 
       - &linux-dependencies

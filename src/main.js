@@ -1,3 +1,5 @@
+import { setupUpdates } from './updates.js';
+
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 const { getCurrentWindow } = window.__TAURI__.window;
@@ -673,7 +675,7 @@ function handleKeyboard(e) {
   }
   
   // Handle list navigation in Clipboard History
-  if (currentTab === 'clipboard' && filteredItems.length > 0) {
+  if (currentTab === 'clipboard' && filteredItems.length > 0 && !e.target.closest?.('#update-notice')) {
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       let nextIndex = selectedIndex + 1;
@@ -748,6 +750,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   window.addEventListener('keydown', handleKeyboard);
   
   const popup = getCurrentWindow();
+  setupUpdates(popup).catch(error => console.error('Update checks unavailable:', error));
   await popup.listen('history-updated', () => {
     loadHistory();
   });

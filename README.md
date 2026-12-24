@@ -11,6 +11,12 @@ Download an installer from [GitHub Releases](https://github.com/rogier-stegeman/
 
 The macOS build has no Apple Developer ID signature or notarization. Gatekeeper may block it.
 
+## Update notifications
+
+When you open the popup, r-clipboard checks GitHub Releases for a newer stable version at most once every 24 hours. Dismiss the notice to skip that version. Open **Settings** (Ctrl+4) to turn off daily checks, select **Check now** or open **Releases** in your browser. You choose when to download and install an update.
+
+While the repository is private, update checks need the GitHub CLI (`gh`) on the app’s PATH. Run `gh auth login` with an account that can read the repository. You can also use **Releases** with a signed-in browser without installing the CLI. Update checks never send clipboard contents.
+
 ## Clipboard storage
 
 The app stores text and PNG images together in `history.sqlite3` in Tauri’s local app data directory. On Linux this defaults to `~/.local/share/org.rclipboard.desktop/`. Older `history.json` files and loose PNGs remain unencrypted and are neither imported nor deleted.
